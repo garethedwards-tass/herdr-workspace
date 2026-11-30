@@ -10,7 +10,7 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 import { publishPlaces } from "./places.js";
 import { checkUpstream } from "./upstream.js"; // ranch: say when Herdr changes the mod this copies
 import { refreshWorktrees, worktreeMark } from "./worktree.js";
-import { start, statsChip, claudeRows, statsView, statsMenu, liveAgents, quietMark, openAgentMenu, byAccount, accountFilterRow, accountFilterOf } from "./extras.js";
+import { accountMark, start, statsChip, claudeRows, statsView, statsMenu, liveAgents, quietMark, openAgentMenu, byAccount, accountFilterRow, accountFilterOf } from "./extras.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -410,7 +410,8 @@ export default class Agents extends View {
         .child(quietMark(this, a, t) ?? div()) // ranch: not reporting its status; a click brings it back
         // ranch: Pin is in the pill's menu, so the time always shows.
         .when(Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(statsChip(this, a, t, this.status(t, a, true))); // ranch: status, model and context in one pill, on the far right; a click opens the agent's menu
+        // ranch: the account it runs as, then the pill: 5 apart, as Spaces' account square and git pill.
+        .child(h_flex().flex_none().gap(5).items_center().child(accountMark(this, a, t) ?? div()).child(statsChip(this, a, t, this.status(t, a, true)))); // ranch: status, model and context in one pill, on the far right; a click opens the agent's menu
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a

@@ -16,6 +16,7 @@ import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui
 import { run, props, closeOverlay, theme, exec, knownAgents, notify, spaces, home as localHome, window as appWindow } from "herdr";
 const platform = () => { try { return appWindow().platform; } catch { return "macos"; } };
 import { fs, icon, kindColor, avatar, spaceRepo } from "./links.js";
+import { accountOf, launchAs, runAs } from "./accounts.js";
 import { MODES, ABOUT, PLACEHOLDERS, DEFAULTS, promptModes, placeholdersOf, fill, clean, repoPrompts, trustPrompts, userPrompts, saveUserPrompts, template, mainCheckout } from "./prompts.js";
 
 const cut = (text, n) => (text.length > n ? `${text.slice(0, n - 1).trimEnd()}…` : text);
@@ -239,7 +240,11 @@ export class AgentDialog extends View {
     const copied = await this.copyIncludes(main, path, on);
     const before = spaces().find((s) => s.active)?.id;
     keepAgent(this.agent.name);
-    run("space.new", { name: cut(p.tabs?.[this.mode] ?? p.title ?? branch, 40), folder: path, machine: on, tab: p.tabs?.[this.mode] ?? p.title, argv: [...this.agent.run, ...extra], task: prompt });
+    // As the repository's account (Spaces' accounts.js), so the agent signs in as it: its Claude Code
+    // folder, GitHub login and Codex home; the default's GitHub login when it has none.
+    const as = launchAs(accountOf(null, { main, on }));
+    const argv = [...this.agent.run, ...extra];
+    run("space.new", { name: cut(p.tabs?.[this.mode] ?? p.title ?? branch, 40), folder: path, machine: on, tab: p.tabs?.[this.mode] ?? p.title, argv: as ? runAs(as, argv) : argv, task: prompt });
     if (this.stay && before) run("space.select", { id: before });
     notify({ title: `Started ${this.agent.name}`, body: `${p.tabs?.[this.mode] ?? branch}${copied ? ` · ${copied} file${copied > 1 ? "s" : ""} from .worktreeinclude` : ""}`, level: "success", timeout: 4000 });
   }

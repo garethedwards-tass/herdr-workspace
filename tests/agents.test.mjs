@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { emptyState, apply, totals, windowOf, tokens, parseFirstRead, pickSession, subagentOf, taskList, projectDir, utf8Length, configDirs } from "../herdr-ranch-agents/mods/herdr-ranch-agents/claude.js";
-import { modelName, agentAccount, byAccount, badgeText } from "../herdr-ranch-agents/mods/herdr-ranch-agents/extras.js";
+import { modelName, agentAccount, byAccount, badgeText, runningAccount, accountTarget } from "../herdr-ranch-agents/mods/herdr-ranch-agents/extras.js";
 import { state as herdr } from "./stubs/herdr.mjs";
 
 const reply = (id, usage, content = [], extra = {}) => ({ type: "assistant", requestedModel: "claude-opus-5-5", effort: "medium", ...extra, message: { id, model: "claude-opus-5-5", usage, content } });
@@ -297,4 +297,52 @@ test("resume: the script quotes everything and says what it left out", () => {
   assert.match(s, /exec claude '--model' 'opus' '--resume' 'abc'/);
   assert.match(s, /'abcdef12'/);
   assert.match(s, /without %s.*'--dangerously-skip-permissions'/);
+});
+
+test("runningAccount: the account whose Claude Code folder holds the session, else its space's", () => {
+  herdr.shared["ranch-accounts"] = {
+    accounts: [{ id: "work", label: "Work", claudeDir: "~/.claude-work" }, { id: "gh", label: "GitHub only", ghUser: "me" }],
+    spaces: { s1: { account: "work", main: null, on: null }, s2: { account: "gh", main: null, on: null } },
+  };
+  const v = { claude: new Map([["t1", { configDir: "/Users/test/.claude" }], ["t2", { configDir: "/Users/test/.claude-work" }], ["t3", { configDir: "/Users/test/.claude" }], ["t5", { configDir: "/elsewhere" }]]) };
+  const at = (address, space) => runningAccount(v, { address, space });
+  assert.deepEqual(at("t1", "s1"), { id: "none", sure: true }); // a Work space, running on the usual login
+  assert.deepEqual(at("t2", "s9"), { id: "work", sure: true });
+  assert.deepEqual(at("t3", "s2"), { id: "gh", sure: true }); // a GitHub-only account uses the usual Claude Code folder
+  assert.deepEqual(at("t4", "s1"), { id: "work", sure: false }); // not read yet: its space's
+  assert.deepEqual(at("t5", "s1"), { id: "work", sure: false }); // a folder no account names
+  assert.deepEqual(byAccount({ ...v, accountFilter: "work" }, [{ address: "t1", space: "s1" }, { address: "t2", space: "s9" }]).map((a) => a.address), ["t2"]);
+  delete herdr.shared["ranch-accounts"];
+});
+
+test("accountTarget: the space's account to restart into, only when it runs as another", () => {
+  herdr.shared["ranch-accounts"] = {
+    accounts: [{ id: "personal", label: "Personal", claudeDir: "~/.claude-personal" }],
+    defaultLabel: "Work",
+    spaces: { sp: { account: "personal", main: null, on: null } },
+  };
+  const v = { claude: new Map([["t1", { configDir: "/Users/test/.claude" }], ["t2", { configDir: "/Users/test/.claude-personal" }], ["t3", { configDir: "/Users/test/.claude-personal" }]]) };
+  assert.deepEqual(accountTarget(v, { address: "t1", space: "sp" }), { configDir: "/Users/test/.claude-personal", account: { id: "personal", label: "Personal", claudeDir: "~/.claude-personal" }, label: "Personal" });
+  assert.equal(accountTarget(v, { address: "t2", space: "sp" }), null);
+  assert.deepEqual(accountTarget(v, { address: "t3", space: "sw" }), { configDir: "/Users/test/.claude", account: null, label: "Work" });
+  assert.equal(accountTarget(v, { address: "t9", space: "sp" }), null); // not read yet
+  delete herdr.shared["ranch-accounts"];
+});
+
+test("moveScript: copies a conversation and its subagents, never over one; 3 when there's none", async () => {
+  const { execFileSync, spawnSync } = await import("node:child_process");
+  const { moveScript } = await import("../herdr-ranch-agents/mods/herdr-ranch-agents/revive.js");
+  const fs = await import("node:fs"), os = await import("node:os"), path = await import("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "move-")), src = `${root}/a/p`, dst = `${root}/b/p`;
+  fs.mkdirSync(`${src}/id1/subagents`, { recursive: true });
+  fs.writeFileSync(`${src}/id1.jsonl`, "one\n"); fs.writeFileSync(`${src}/id1/subagents/x.jsonl`, "sub\n");
+  const run = (id) => spawnSync("sh", ["-c", moveScript, "sh", src, dst, id]).status;
+  assert.equal(run("id1"), 0);
+  assert.equal(fs.readFileSync(`${dst}/id1.jsonl`, "utf8"), "one\n");
+  assert.equal(fs.readFileSync(`${dst}/id1/subagents/x.jsonl`, "utf8"), "sub\n");
+  fs.writeFileSync(`${dst}/id1.jsonl`, "kept\n");
+  assert.equal(run("id1"), 0);
+  assert.equal(fs.readFileSync(`${dst}/id1.jsonl`, "utf8"), "kept\n");
+  assert.equal(run("none"), 3);
+  execFileSync("rm", ["-rf", root]);
 });

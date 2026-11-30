@@ -18,6 +18,7 @@
 
 import { hc, appHome, home, writeTextFile, readTextFile, exec, notify } from "herdr";
 import { accounts, envScript, expand, defaultGhUser } from "./accounts.js";
+import { projectDir } from "./claude.js";
 
 // Keys that type `text`, or null when a character can't be typed.
 export function keysFor(text) {
@@ -205,6 +206,10 @@ export function setupFor({ configDir, home, named = null, list = [], defaultGh =
 
 export const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
+// sh: copies conversation $3 (its .jsonl and its folder of subagents) from projects folder $1 to
+// $2, never over a file there. Exit 3: it has no conversation file yet; 1: the copy failed.
+export const moveScript = '[ -f "$1/$3.jsonl" ] || exit 3; mkdir -p "$2" || exit 1; [ -e "$2/$3.jsonl" ] || cp -p "$1/$3.jsonl" "$2/" || exit 1; [ ! -d "$1/$3" ] || [ -e "$2/$3" ] || cp -Rp "$1/$3" "$2/" || exit 1; exit 0';
+
 export function scriptFor(cwd, setup, args) {
   return [
     "# herdr-ranch: resume a Claude Code session that stopped reporting its status (written by the Agents list)",
@@ -250,7 +255,10 @@ async function sessionEntry(configDir, sessionId, pid) {
 // Brings back terminal `t` (an address on this computer) to session `id`. Resolves to null when
 // done, else why not.
 // restart: also when it's reporting (Restart in its menu: e.g. to pick up an installed update).
-export async function revive(t, session, cx, restart = false) {
+// opts.as: start it as another account instead ({ configDir, account }: the Claude Code folder and
+// the Spaces account, null for the default): its conversation is copied into that folder first
+// (when it has one), and Claude Code's own /restart and respawn, which keep the account, aren't used.
+export async function revive(t, session, cx, restart = false, opts = {}) {
   let g = await get(t);
   if (!g || !isClaude(g)) return "Claude Code isn't in front in that terminal.";
   if (g.status && !restart) return null; // reporting again already
@@ -259,7 +267,9 @@ export async function revive(t, session, cx, restart = false) {
   // Which kind of session: a background one restarts with `claude respawn` (nothing typed); an
   // interactive one ends with /exit; one Claude Code doesn't list is tried with /stop, then /exit.
   const entry = await sessionEntry(configDir, id, g.foreground.pid);
-  if (restart && entry?.kind === "background" && /^[\w-]+$/.test(entry.id ?? "")) {
+  const as = opts.as && opts.as.configDir !== configDir ? opts.as : null;
+  if (as && entry?.kind === "background") return "It's a background session: restart it as the other account by hand.";
+  if (restart && !as && entry?.kind === "background" && /^[\w-]+$/.test(entry.id ?? "")) {
     if (busyTitle(g.title) || /busy|working/.test(entry.state ?? entry.status ?? "")) return "It looks busy: try again when it's done.";
     const r = await exec("sh", ["-lc", `${asAccount(configDir)}; claude respawn ${q(entry.id)}`], { timeout: 60000 }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
     return r.code === 0 ? null : `claude respawn failed: ${(r.stderr || r.stdout || "").trim().split("\n")[0]}`;
@@ -271,7 +281,14 @@ export async function revive(t, session, cx, restart = false) {
   try { args = resumeArgs(g.foreground.argv.slice(1), id, await optionTable()); } catch (e) { return `${e.message}: restart it by hand.`; }
   const env = await exec("ps", ["eww", "-o", "command=", "-p", String(g.foreground.pid)]).catch(() => null);
   const named = envVar(env?.stdout, g.foreground.argv, "HERDR_RANCH_ACCOUNT") ?? null;
-  const setup = setupFor({ configDir, home: home(), named, list: accounts(), defaultGh: defaultGhUser() });
+  const setup = as ? setupFor({ configDir: as.configDir, home: home(), named: as.account?.id ?? null, list: accounts(), defaultGh: defaultGhUser() })
+    : setupFor({ configDir, home: home(), named, list: accounts(), defaultGh: defaultGhUser() });
+  // Another account: its conversation goes with it (nothing is overwritten); none yet starts fresh.
+  if (as) {
+    const r = await exec("sh", ["-c", moveScript, "sh", projectDir(configDir, cwd), projectDir(as.configDir, cwd), id]).catch(() => null);
+    if (r?.code === 1) return "Couldn't copy its conversation to the other account's folder.";
+    if (r?.code === 3) args = args.slice(0, -2); // no conversation yet: a fresh start
+  }
   const vim = await vimMode(configDir);
   if (vim === null) return "Couldn't read its Claude Code settings (vim mode): restart it by hand.";
   const dir = `${appHome()}/data/herdr-ranch-agents`, path = `${dir}/revive-${t}.sh`;
@@ -292,7 +309,7 @@ export async function revive(t, session, cx, restart = false) {
   await keys(t, ["backspace"]);
   if (typed !== "x") return "It has an unsent message in its prompt: send or clear it first.";
   // Claude Code's own /restart, where it has one: it restarts in place on the same conversation.
-  if (restart && restartOffered(screen)) {
+  if (restart && !as && restartOffered(screen)) {
     await keys(t, keysFor("/restart"));
     await cx.sleep(400);
     if (restartInMenu(await read(t))) {
@@ -348,18 +365,18 @@ export async function revive(t, session, cx, restart = false) {
 
 // The click: runs revive() once per terminal, and says how it went. `v.reviving` keeps the row
 // (and its spinner) while the pane is a shell between the two Claude Codes.
-export function bringBack(v, a, cx, restart = false) {
+export function bringBack(v, a, cx, restart = false, opts = {}) {
   if (v.reviving.has(a.address)) return;
   const session = v.claude?.get(a.address) ?? null;
   v.reviving.add(a.address);
   cx.notify();
   cx.spawn(async (cx) => {
     let why;
-    try { why = await revive(a.address, session, cx, restart); } catch (e) { why = String(e?.message ?? e); }
+    try { why = await revive(a.address, session, cx, restart, opts); } catch (e) { why = String(e?.message ?? e); }
     v.reviving.delete(a.address);
     const name = a.space_name ?? a.name ?? "the agent";
-    notify(why ? { title: `Couldn't ${restart ? "restart" : "bring back"} ${name}`, body: why, level: "warning" }
-      : { title: restart ? `Restarted ${name}` : `${name} is reporting again`, level: "success", timeout: 3000 });
+    notify(why ? { title: `Couldn't ${opts.as ? `restart ${name} as ${opts.as.label}` : `${restart ? "restart" : "bring back"} ${name}`}`, body: why, level: "warning" }
+      : { title: opts.as ? `Restarted ${name} as ${opts.as.label}` : restart ? `Restarted ${name}` : `${name} is reporting again`, level: "success", timeout: 3000 });
     cx.notify();
   });
 }

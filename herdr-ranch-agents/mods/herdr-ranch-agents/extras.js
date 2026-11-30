@@ -8,7 +8,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { openOverlay, closeOverlay, agents, terminals, home, shared, setShared, panes, spaces, run, notify, hc, setBadge, checking } from "herdr";
 import { bringBack } from "./revive.js";
 import { remember, watchRecords, startResume, autoOn, setAuto } from "./resume.js";
-import { accounts, accountOf, defaultLabel } from "./accounts.js";
+import { accounts, accountOf, defaultLabel, defaultBadge, defaultLetter, accountColor, accountLetter, accountParts, expand } from "./accounts.js";
 import { worktreeProps, worktreeLines, WORKTREE_H } from "./worktree.js";
 import { isCodex, refreshCodex, codexSnapshot, codexModel, codexShort, restartCodexAgent } from "./codex.js";
 import { isAgy, refreshAgy, agySnapshot, agyShort, restartAgyAgent } from "./antigravity.js";
@@ -72,6 +72,8 @@ export function start(v, cx) {
       try { if (await refresh(v)) cx.notify(); } catch { /* next tick */ }
       // Resume after a restart (resume.js): remember each session, bring back the ones a restart took.
       if (!checking()) try { const all = terminals(); await remember(v, all); await watchRecords(v, cx, all); } catch { /* next tick */ }
+      // An agent on another account than its space's, with no message yet: restarted as the space's.
+      if (!checking()) try { autoAccount(v); } catch { /* next tick */ }
       // Codex agents (codex.js): their conversation, model and context.
       try { const all = terminals(); if (await refreshCodex(v, liveAgents(agents(), all).filter(isCodex), all)) cx.notify(); } catch { /* next tick */ }
       // Antigravity agents (antigravity.js): their conversation, model and context.
@@ -192,7 +194,9 @@ export function openAgentMenu(v, a) {
   const worktree = worktreeProps(v, a);
   // Resume after a restart (resume.js): on unless this terminal has it off. Claude Code here only.
   const resume = isClaude(a) ? autoOn(terminals().find((x) => x.address === a.address)?.labels) : null;
-  const props = { stats: s, menu: true, pane: a.pane, name, terminal: a.address, pinned: Boolean(a.pinned), restart, worktree, resume };
+  // On another account than its space's: Restart as that one (revive.js, opts.as).
+  const moveTo = isClaude(a) && !v.reviving.has(a.address) ? accountTarget(v, a)?.label ?? null : null;
+  const props = { stats: s, menu: true, pane: a.pane, name, terminal: a.address, pinned: Boolean(a.pinned), restart, worktree, resume, moveTo };
   // As high as the rows it has: a Codex or other agent has fewer than a Claude Code one.
   openOverlay({ mod: MOD, kind: "popup", at: "pointer", width: 280, height: menuHeight(s, props) + (worktree ? WORKTREE_H : 0), props });
 }
@@ -217,6 +221,7 @@ function restartAsked(v, cx) {
     const a = liveAgents(agents(), terminals()).find((x) => x.address === ask.terminal);
     if (a && isCodex(a)) restartCodexAgent(v, a, cx);
     else if (a && isAgy(a)) restartAgyAgent(v, a, cx, notify);
+    else if (a && ask.as) { const as = accountTarget(v, a); if (as) bringBack(v, a, cx, true, { as }); }
     else if (a) bringBack(v, a, cx, true);
     else notify({ title: "Couldn't restart the agent", body: "It isn't in the list any more.", level: "warning" });
   });
@@ -254,13 +259,14 @@ function menuItems(p) {
     p.pane ? { id: "focus", label: "Go to terminal", go: () => run("pane.focus", { pane: p.pane }) } : null,
     p.terminal ? { id: "pin", label: p.pinned ? "Unpin" : "Pin to the top", go: () => run("terminal.pin", { terminal: p.terminal, pinned: !p.pinned }) } : null,
     p.restart ? { id: "restart", label: "Restart", hint: "exit and resume", go: () => setShared(KEY_RESTART, { terminal: p.terminal, at: Date.now() }) } : null,
+    p.moveTo ? { id: "restart-as", label: `Restart as ${p.moveTo}`, hint: "its space's account", go: () => setShared(KEY_RESTART, { terminal: p.terminal, at: Date.now(), as: true }) } : null,
     p.resume != null ? { id: "resume-auto", label: p.resume ? "Don't resume after a restart" : "Resume after a restart", go: () => setAuto(p.terminal, !p.resume) } : null,
     s?.session ? { id: "copy-id", label: "Copy session ID", go: (cx) => { cx.write_to_clipboard(s.session); notify({ title: "Copied the session ID", body: s.session, level: "success", timeout: 2500 }); } } : null,
   ].filter(Boolean);
 }
 const ITEM_H = 30;
 // p: the menu's props (default: every row an agent with stats can have).
-export function menuHeight(s, p = { stats: s, pane: true, terminal: true, restart: true, resume: true }) {
+export function menuHeight(s, p = { stats: s, pane: true, terminal: true, restart: true, resume: true, moveTo: "x" }) {
   const summary = s?.kind === "codex" ? 22 + 20 + (s.window ? 26 : 0) : s ? 22 + 20 + 26 + (s.tasks.length || s.subs.some((x) => !x[2]) ? 20 : 0) + (s.apiError ? 28 : 0) : 22;
   return 12 + summary + 9 + ITEM_H * menuItems(p).length + 10;
 }
@@ -449,10 +455,69 @@ export function agentAccount(v, a) {
   return accountOf({ id: a.space }, info ? { main: info.main, on } : null)?.id ?? "none";
 }
 
-// Keeps the agents on the filtered account.
+// The account an agent actually runs as. Claude Code: the account whose Claude Code folder holds
+// its session (the watcher's configDir); the usual ~/.claude is the default, or its space's
+// account when that one sets only a GitHub login. Others, and before the watcher has read it: its
+// space's (agentAccount), not sure. { id: an account id or "none", sure }.
+export function runningAccount(v, a) {
+  const dir = v.claude?.get(a.address)?.configDir, space = agentAccount(v, a);
+  if (!dir) return { id: space, sure: false };
+  const h = home(), list = accounts();
+  if (dir === `${h}/.claude`) return { id: list.find((x) => x.id === space && !x.claudeDir) ? space : "none", sure: true };
+  const acc = list.find((x) => x.claudeDir && expand(x.claudeDir, h) === dir);
+  return acc ? { id: acc.id, sure: true } : { id: space, sure: false };
+}
+
+// Where an agent should run: its space's account, as a restart target for revive's opts.as (that
+// account's Claude Code folder, the usual one for the default or a GitHub-only account), with the
+// account and its name. null when it already runs as it, or that can't be told yet.
+export function accountTarget(v, a) {
+  const c = v.claude?.get(a.address), r = runningAccount(v, a);
+  if (!c?.configDir || !r.sure) return null;
+  const space = agentAccount(v, a);
+  if (r.id === space) return null;
+  const acc = space === "none" ? null : accounts().find((x) => x.id === space) ?? null;
+  if (space !== "none" && !acc) return null;
+  const h = home();
+  return { configDir: acc?.claudeDir ? expand(acc.claudeDir, h) : `${h}/.claude`, account: acc, label: acc?.label ?? defaultLabel() };
+}
+
+// A Claude Code agent started on another account than its space's (Herdr's own launchers can't
+// set one) is restarted as the space's while it has no message yet: nothing is lost. Once per
+// session; one at a time, through the same claimed ask as Restart.
+function autoAccount(v) {
+  v.autoMoved ??= new Set();
+  if (shared(KEY_RESTART)?.at > Date.now() - 30000) return; // a restart is under way
+  for (const a of liveAgents(agents(), terminals()).filter(isClaude)) {
+    const c = v.claude.get(a.address);
+    if (!c?.id || c.offset > 0 || a.status !== "idle" || v.autoMoved.has(c.id) || v.reviving.has(a.address) || !accountTarget(v, a)) continue;
+    v.autoMoved.add(c.id);
+    setShared(KEY_RESTART, { terminal: a.address, at: Date.now(), as: true });
+    return;
+  }
+}
+
+// Keeps the agents on the filtered account (the one each runs as).
 export function byAccount(v, list) {
   const f = accountFilterOf(v);
-  return f ? list.filter((a) => agentAccount(v, a) === f) : list;
+  return f ? list.filter((a) => runningAccount(v, a).id === f) : list;
+}
+
+// The account's letter on an agent's row, left of its pill, as Spaces draws a space's left of its git pill, once there is an account:
+// the account it runs as, outlined in ansi3 when that isn't its space's account.
+export function accountMark(v, a, t) {
+  const list = accounts();
+  if (!list.length || a.address.includes("/")) return null;
+  const r = runningAccount(v, a), space = agentAccount(v, a);
+  const acc = r.id === "none" ? defaultBadge() : list.find((x) => x.id === r.id);
+  const name = (id) => (id === "none" ? `${defaultLabel()} (no account)` : list.find((x) => x.id === id)?.label ?? id);
+  const off = r.sure && r.id !== space;
+  const tip = [`Account: ${name(r.id)}`, ...(acc && !acc.isDefault ? accountParts(acc).map(([k, x]) => `${k}: ${x}`) : []),
+    r.sure ? null : "(its space's account: its session isn't read yet)", off ? `Its space uses ${name(space)}` : null].filter(Boolean).join("\n");
+  const box = div().id(`ag-account-${a.address}`).size(PILL_H).flex_none().flex().items_center().justify_center().rounded(4).text_size(12).font_semibold().tooltip(tip);
+  if (!acc) return box.border_1().border_color(off ? t.ansi3 : t.dim + "55").text_color(t.dim).child(defaultLetter());
+  const color = accountColor(acc, t);
+  return box.border_1().border_color(off ? t.ansi3 : color).bg(color).text_color(t.background).child(accountLetter(acc));
 }
 
 // Under the header, once there is an account: All, each account, then the default (Default, or its name).

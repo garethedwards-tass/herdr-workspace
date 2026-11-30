@@ -10,7 +10,8 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, closeOverlay, theme, spaces, panes, exec, run, home, knownAgents, pickFolder } from "herdr";
 import { place, homeOn } from "./git.js";
 import { ICONS } from "./actions.js";
-import { launchAs, argvAs, runAs } from "./accounts.js";
+import { launchAs, argvAs, runAs, accountOf } from "./accounts.js";
+import { mainCheckout } from "./prompts.js";
 
 const MOD = "herdr-ranch-spaces";
 const MAX = 8; // suggestions shown
@@ -148,8 +149,10 @@ export class NewSpaceDialog extends View {
       if (r?.code !== 0) { this.busy = false; this.error = `${tilde(path, this.home)} isn't a folder${this.on ? ` on ${this.on}` : ""}.`; cx.notify(); return; }
       const agent = this.with === "terminal" ? null : this.agents.find((a) => a.name === this.with);
       const name = this.name.value().trim(), task = this.task.value().trim();
-      // As no account's GitHub login, when it has one (the Link space dialog sets an account later).
-      const as = launchAs(null);
+      // As its repository's account when that has one (a worktree of a Personal repository), else as
+      // no account's GitHub login, when it has one (the Link space dialog sets an account later).
+      const main = await mainCheckout(path, this.on ?? null).catch(() => null);
+      const as = launchAs(main ? accountOf(null, { main, on: this.on ?? null }) : null);
       this.close();
       run("space.new", {
         folder: path, machine: this.on ?? "",

@@ -169,7 +169,7 @@ export function gitState(c, g) {
 // pull, ↕ diverged, ↑n to push, … not read yet), tinted by the state's color. A click opens the
 // git popup.
 // The chips are a fixed width, whatever they say: long words end in …, and rows never shift.
-const CHIP = 78; // the git pill (and its no-git stand-in)
+const CHIP = 84; // the git pill (and its no-git stand-in): as wide as the Agents list's pill, so they line up
 const PILL = 20; // the height of the git pill and of the account square beside it
 // The git chip of a folder outside git (grey, "no repo"), or not read yet ("…").
 function noGitChip(w, known, t) {
