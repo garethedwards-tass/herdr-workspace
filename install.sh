@@ -74,9 +74,9 @@ done
 # each keeps a copy): warn about a copy that differs from its source.
 for src in "$repo"/shared/*.js; do
   file=$(basename "$src")
-  for mod in herdr-ranch-prs herdr-ranch-issues herdr-ranch-reviews herdr-ranch-history herdr-ranch-spaces herdr-ranch-agents herdr-ranch-usage herdr-ranch-servers; do
-    # xref.js lives in History, Pull requests and Issues; accounts.js also in Agents, Usage and History; lanes.js in Servers and Spaces; every other shared file in Issues, Pull requests, Reviews and Spaces.
-    case "$file:$mod" in accounts.js:herdr-ranch-agents|accounts.js:herdr-ranch-usage|accounts.js:herdr-ranch-history|lanes.js:herdr-ranch-servers|lanes.js:herdr-ranch-spaces) ;; lanes.js:*|*:herdr-ranch-servers) continue ;; *:herdr-ranch-agents|*:herdr-ranch-usage) continue ;; xref.js:herdr-ranch-reviews|xref.js:herdr-ranch-spaces) continue ;; xref.js:*) ;; *:herdr-ranch-history) continue ;; esac
+  for mod in herdr-ranch-prs herdr-ranch-issues herdr-ranch-reviews herdr-ranch-history herdr-ranch-spaces herdr-ranch-agents herdr-ranch-usage herdr-ranch-servers herdr-ranch-files; do
+    # upstream.js lives in Agents, Files and Spaces; xref.js lives in History, Pull requests and Issues; agy-turn.js only in Agents and Usage; accounts.js also in Agents, Usage and History; lanes.js in Servers and Spaces; every other shared file in Issues, Pull requests, Reviews and Spaces.
+    case "$file:$mod" in upstream.js:herdr-ranch-agents|upstream.js:herdr-ranch-files|upstream.js:herdr-ranch-spaces) ;; upstream.js:*|*:herdr-ranch-files) continue ;; agy-turn.js:herdr-ranch-agents|agy-turn.js:herdr-ranch-usage) ;; agy-turn.js:*) continue ;; accounts.js:herdr-ranch-agents|accounts.js:herdr-ranch-usage|accounts.js:herdr-ranch-history|lanes.js:herdr-ranch-servers|lanes.js:herdr-ranch-spaces) ;; lanes.js:*|*:herdr-ranch-servers) continue ;; *:herdr-ranch-agents|*:herdr-ranch-usage) continue ;; xref.js:herdr-ranch-reviews|xref.js:herdr-ranch-spaces) continue ;; xref.js:*) ;; *:herdr-ranch-history) continue ;; esac
     cmp -s "$src" "$repo/$mod/mods/$mod/$file" || echo "stale $mod/mods/$mod/$file: copy shared/$file over it"
   done
 done
