@@ -14,7 +14,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { props, closeOverlay, theme, spaces, panes, exec, run, notify, knownAgents, settings } from "herdr";
 import { place, probe, status, worktrees, branches, switchArgs, diverged, switchRisk, stashMessage, workIn, checkoutAt, base, notPushed } from "./git.js";
 import { openRemove } from "./actions.js";
-import { accountOf, argvAs, runAs, launchAs } from "./accounts.js";
+import { accountOf, argvAs, runAs, launchAs, gitAs, ghUserOfRepo } from "./accounts.js";
 
 const MOD = "herdr-ranch-spaces";
 const MAX_FILES = 300, MAX_BRANCHES = 100, DETAIL_LINES = 400;
@@ -96,7 +96,8 @@ export class GitDialog extends View {
     if (this.busy || !this.g) return;
     this.busy = label; this.error = ""; this.canRebase = false; cx.notify();
     cx.spawn(async (cx) => {
-      const r = await exec("git", args, { cwd: this.g.top, on: this.on, timeout: 600_000 }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
+      // As the repository's GitHub login: fetch and pull go through gh's credential helper.
+      const r = await gitAs(ghUserOfRepo({ main: this.g.main, on: this.on ?? null }), args, { cwd: this.g.top, on: this.on, timeout: 600_000 }).catch((e) => ({ code: 1, stderr: String(e?.message ?? e) }));
       this.busy = "";
       if (r.code === 0) {
         const line = (r.stdout || r.stderr || "").trim().split("\n").filter(Boolean).pop() ?? "";

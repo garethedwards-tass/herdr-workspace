@@ -376,7 +376,7 @@ export class LinkDialog extends View {
       }
       if (checkGithub) {
         const repo = github || (this.repo ? await detectGithub(this.repo).catch(() => null) : null);
-        const r = repo ? await exec("gh", ["issue", "list", "-R", repo, "--state", "open", "--limit", "1", "--search", ghFilter, "--json", "number"]).catch(() => null) : null;
+        const r = repo ? await ghAs(this.acctGhUser(), ["issue", "list", "-R", repo, "--state", "open", "--limit", "1", "--search", ghFilter, "--json", "number"]).catch(() => null) : null;
         // GitHub reads unknown words as search text, so only a failing gh stops the save
         // (an unknown repository, say); a missing gh leaves the filter unchecked.
         if (r && r.code !== 0) this.ghFilterError = (r.stderr || r.stdout || "GitHub rejects this search.").trim();

@@ -75,8 +75,8 @@ done
 for src in "$repo"/shared/*.js; do
   file=$(basename "$src")
   for mod in herdr-ranch-prs herdr-ranch-issues herdr-ranch-reviews herdr-ranch-history herdr-ranch-spaces herdr-ranch-agents herdr-ranch-usage herdr-ranch-servers; do
-    # xref.js lives in History, Pull requests and Issues; accounts.js also in Agents and Usage; lanes.js in Servers and Spaces; every other shared file in Issues, Pull requests, Reviews and Spaces.
-    case "$file:$mod" in accounts.js:herdr-ranch-agents|accounts.js:herdr-ranch-usage|lanes.js:herdr-ranch-servers|lanes.js:herdr-ranch-spaces) ;; lanes.js:*|*:herdr-ranch-servers) continue ;; *:herdr-ranch-agents|*:herdr-ranch-usage) continue ;; xref.js:herdr-ranch-reviews|xref.js:herdr-ranch-spaces) continue ;; xref.js:*) ;; *:herdr-ranch-history) continue ;; esac
+    # xref.js lives in History, Pull requests and Issues; accounts.js also in Agents, Usage and History; lanes.js in Servers and Spaces; every other shared file in Issues, Pull requests, Reviews and Spaces.
+    case "$file:$mod" in accounts.js:herdr-ranch-agents|accounts.js:herdr-ranch-usage|accounts.js:herdr-ranch-history|lanes.js:herdr-ranch-servers|lanes.js:herdr-ranch-spaces) ;; lanes.js:*|*:herdr-ranch-servers) continue ;; *:herdr-ranch-agents|*:herdr-ranch-usage) continue ;; xref.js:herdr-ranch-reviews|xref.js:herdr-ranch-spaces) continue ;; xref.js:*) ;; *:herdr-ranch-history) continue ;; esac
     cmp -s "$src" "$repo/$mod/mods/$mod/$file" || echo "stale $mod/mods/$mod/$file: copy shared/$file over it"
   done
 done

@@ -14,7 +14,7 @@ import { findRepos, readAll, groupByTicket, leftovers, cleanupPlan, cleanUp, sta
 import { STATUS_WORD } from "./agents-at.js";
 import { lookup } from "./issues.js";
 import { openUrl } from "./links.js";
-import { accountOf, argvAs, launchAs } from "./accounts.js";
+import { accountOf, argvAs, launchAs, gitAs, ghUserOfRepo } from "./accounts.js";
 import { ICONS } from "./actions.js";
 
 const MOD = "herdr-ranch-spaces";
@@ -57,7 +57,7 @@ export class BoardDialog extends View {
         this.repos = await findRepos();
         if (fetch) {
           this.busy = `Fetching ${this.repos.length} repositories…`; cx.notify();
-          await Promise.all(this.repos.map((r) => exec("git", ["fetch", "--prune", "--quiet"], { cwd: r.main, on: r.on, timeout: 120_000 }).catch(() => null)));
+          await Promise.all(this.repos.map((r) => gitAs(ghUserOfRepo({ main: r.main, on: r.on ?? null }), ["fetch", "--prune", "--quiet"], { cwd: r.main, on: r.on, timeout: 120_000 }).catch(() => null)));
           this.busy = "";
         }
         cx.notify();

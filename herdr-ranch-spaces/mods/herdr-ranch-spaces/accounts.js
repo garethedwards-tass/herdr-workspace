@@ -148,6 +148,16 @@ export function ghAs(user, args, opts = {}) {
   return exec("sh", ["-c", `GH_TOKEN=$(gh auth token --user ${q(user)}) && export GH_TOKEN && exec gh "$@"`, "sh", ...args], opts);
 }
 
+// git as a GitHub login: the credential helper gh sets up (`gh auth git-credential`) answers with
+// GH_TOKEN, so fetch and pull reach a private repository gh's active login can't. "" runs git plainly.
+export function gitAs(user, args, opts = {}) {
+  if (!user) return exec("git", args, opts);
+  return exec("sh", ["-c", `GH_TOKEN=$(gh auth token --user ${q(user)}) && export GH_TOKEN && exec git "$@"`, "sh", ...args], opts);
+}
+
+// The GitHub login a repository's account uses (worktrees follow their repository's space).
+export const ghUserOfRepo = (repo) => ghUserOf(accountOf(null, repo));
+
 // The GitHub login an account's terminals use: its own, or for no account (null) defaultGhUser;
 // "" when gh's active account (an account with only a Claude Code folder sets none).
 export const ghUserOf = (a) => (a ? a.ghUser ?? "" : defaultGhUser());

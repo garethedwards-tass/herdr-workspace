@@ -3,6 +3,7 @@
 
 import { exec } from "herdr";
 import { prepareFile, parseShow } from "./diff.js";
+import { ghAs, ghUserOfRepo } from "./accounts.js";
 
 export const LOG = 300;
 const US = "\x1f", RS = "\x1e";
@@ -51,9 +52,9 @@ export async function one(repo, sha) {
 }
 
 // The pull requests on GitHub that contain a commit (merged ones first, as GitHub lists them),
-// through gh on the repository's machine; [] when gh can't tell.
+// through gh on the repository's machine as its account's GitHub login; [] when gh can't tell.
 export async function prsOf(repo, github, sha) {
-  const r = await exec("gh", ["api", `repos/${github}/commits/${sha}/pulls`, "--jq", ".[] | {number, title, state, merged_at, draft}"], { cwd: repo.top, on: repo.on ?? undefined, timeout: 20000 }).catch(() => null);
+  const r = await ghAs(ghUserOfRepo({ main: repo.main, on: repo.on ?? null }), ["api", `repos/${github}/commits/${sha}/pulls`, "--jq", ".[] | {number, title, state, merged_at, draft}"], { cwd: repo.top, on: repo.on ?? undefined, timeout: 20000 }).catch(() => null);
   if (!r || r.code !== 0) return [];
   return r.stdout.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l)).map((p) => ({
     number: p.number, title: (p.title ?? "").trim(), state: p.merged_at ? "MERGED" : p.state === "closed" ? "CLOSED" : p.draft ? "DRAFT" : "OPEN",
