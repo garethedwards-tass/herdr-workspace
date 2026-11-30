@@ -2,18 +2,18 @@
 // Read only: nothing is written back to GitHub. Issues come out in the shape the Jira
 // side uses ({ key, site, fields }), so grouping, search and rows work on both.
 
-import { exec } from "herdr";
+import { ghAs } from "./accounts.js";
 
 const CAP = 500;
 const LIST = "number,title,labels,assignees,author,updatedAt,url,issueType,parent,blockedBy";
 const VIEW = "number,title,body,url,state,labels,assignees,author,milestone,issueType,parent,comments,createdAt,updatedAt,blockedBy,blocking,subIssues";
 export const SITE = "github.com";
 
-// where: { cwd, on, github }; `github` ("owner/repo") picks the repository, the folder
-// only which machine and sign-in runs gh.
+// where: { cwd, on, github, ghUser }; `github` ("owner/repo") picks the repository, the folder
+// only which machine runs gh; ghUser is the login it runs as (the space's account; "" gh's active one).
 async function gh(args, where) {
   // A folder that's gone (a deleted worktree) can't be gh's cwd: it runs from home instead.
-  const r = await exec("gh", args, { cwd: where.cwd, on: where.on }).catch((e) => (where.cwd ? exec("gh", args, { on: where.on }) : Promise.reject(e)));
+  const r = await ghAs(where.ghUser, args, { cwd: where.cwd, on: where.on }).catch((e) => (where.cwd ? ghAs(where.ghUser, args, { on: where.on }) : Promise.reject(e)));
   if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `gh ${args[0]} failed`);
   return r.stdout;
 }
@@ -21,7 +21,7 @@ async function gh(args, where) {
 // The login gh uses on each machine, read once: the filters compare assignees and the author with it.
 const logins = new Map();
 export async function me(where) {
-  const k = where.on ?? "";
+  const k = `${where.on ?? ""}|${where.ghUser ?? ""}`;
   if (!logins.has(k)) logins.set(k, (await gh(["api", "user", "--jq", ".login"], where)).trim());
   return logins.get(k);
 }

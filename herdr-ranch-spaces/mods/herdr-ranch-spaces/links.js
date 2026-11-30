@@ -11,6 +11,7 @@
 import { exec, shared, setShared, spaces, openOverlay, closeOverlay, props, theme, appHome, readTextFile, writeTextFile, settings, window as appWindow, run, notify } from "herdr";
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, v_resizable, resizable_panel, Avatar, AvatarImage, AvatarFallback } from "gpui-base";
+import { accountOf, ghAs, ghUserOf } from "./accounts.js";
 
 const KEY = "space-links";
 
@@ -50,12 +51,13 @@ export function knownSites() {
 }
 
 // The repository's GitHub name from its remote, read once per checkout. Only a found name is
-// kept: a miss (gh signed out, offline, no remote yet) is asked again next time.
+// kept: a miss (gh signed out, offline, no remote yet) is asked again next time. Asked as the
+// repository's GitHub account: gh's active login may not see a private repository.
 const detected = new Map();
 export async function detectGithub(repo) {
   const k = `${repo.on ?? ""}:${repo.main}`;
   if (!detected.has(k)) {
-    const r = await exec("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { cwd: repo.main, on: repo.on }).catch(() => null);
+    const r = await ghAs(ghUserOf(accountOf(null, repo)), ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { cwd: repo.main, on: repo.on }).catch(() => null);
     const name = r?.code === 0 ? r.stdout.trim() : "";
     if (!name) return null;
     detected.set(k, name);
@@ -63,12 +65,13 @@ export async function detectGithub(repo) {
   return detected.get(k);
 }
 
-// Everything a mod needs for the shown space, or { error }.
+// Everything a mod needs for the shown space, or { error }. ghUser: the GitHub login of the
+// space's account (accounts.js), for gh to run as ("" gh's active one).
 export async function context(space = activeSpace()) {
   if (!space) return { error: "No space is shown." };
   const repo = await spaceRepo(space);
   const link = linkOf(space, repo) ?? {};
-  return { space, repo, link, github: link.github || (repo ? await detectGithub(repo) : null) };
+  return { space, repo, link, ghUser: ghUserOf(accountOf(space, repo)), github: link.github || (repo ? await detectGithub(repo) : null) };
 }
 
 // Images in descriptions often need a sign-in (GitHub's user-attachments) and leave an empty

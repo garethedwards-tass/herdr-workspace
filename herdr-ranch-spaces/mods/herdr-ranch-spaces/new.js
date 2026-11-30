@@ -14,7 +14,7 @@ import { props, closeOverlay, theme, spaces, panes, exec, run, home } from "herd
 import { place, probe, worktrees, branches, addArgs, worktreePath, issueBranch, homeOn } from "./git.js";
 import { linkOf, detectGithub } from "./links.js";
 import { source, mine, lookup, looksLikeKey } from "./issues.js";
-import { accountOf, argvAs, launchAs } from "./accounts.js";
+import { accountOf, argvAs, launchAs, ghUserOf } from "./accounts.js";
 
 const MOD = "herdr-ranch-spaces";
 const MAX_ROWS = 100;
@@ -60,7 +60,7 @@ export class NewDialog extends View {
 
   async loadIssues(cx) {
     const repo = { main: this.g.main, on: this.on };
-    this.src = source(linkOf(this.space, repo), await detectGithub(repo).catch(() => null));
+    this.src = source(linkOf(this.space, repo), await detectGithub(repo).catch(() => null), ghUserOf(accountOf(this.space, repo)));
     if (!this.src) { this.issues = []; this.issueError = "This space isn't linked to an issue tracker: use Link space."; cx.notify(); return; }
     try { this.issues = await mine(this.src); } catch (e) { this.issues = []; this.issueError = String(e?.message ?? e); }
     cx.notify();

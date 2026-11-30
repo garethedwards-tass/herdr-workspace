@@ -1,6 +1,6 @@
 // GitHub data through the `gh` CLI, so its sign-in, hosts and machines are used as-is.
 
-import { exec } from "herdr";
+import { ghAs } from "./accounts.js";
 import { prepareFile } from "./diff.js";
 
 // The list's own query, not `gh pr list --json statusCheckRollup`: that returns every check
@@ -16,13 +16,14 @@ const LIST = (states, first) => `query($owner: String!, $name: String!) { reposi
   pullRequests(states: ${states}, first: ${first}, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${FIELDS} } } } }`;
 const VIEW = "number,title,body,url,author,headRefName,headRefOid,baseRefName,baseRefOid,isDraft,state,mergedAt,reviewDecision,mergeStateStatus,statusCheckRollup,comments,reviews,additions,deletions,changedFiles,createdAt,reviewRequests,latestReviews,assignees,labels,files,closingIssuesReferences,isCrossRepository";
 
-// where: { cwd, on, github }; `github` ("owner/repo") picks the repository, so the
-// folder only matters for which machine and sign-in runs gh.
+// where: { cwd, on, github, ghUser }; `github` ("owner/repo") picks the repository, so the
+// folder only matters for which machine runs gh; ghUser is the login it runs as (the space's
+// account; "" gh's active one).
 // GitHub answers a heavy query with a 502, 503 or 504 now and then, well inside the rate
 // limit; one immediate retry gets most of them, so only a second failure reaches the list.
 export const TRANSIENT = /HTTP 50[234]|Gateway Time-?out|Bad Gateway|Service Unavailable/i;
 // A folder that's gone (a deleted worktree) can't be gh's cwd: it runs from home instead.
-const ghIn = (args, where) => exec("gh", args, { cwd: where.cwd, on: where.on }).catch((e) => (where.cwd ? exec("gh", args, { on: where.on }) : Promise.reject(e)));
+const ghIn = (args, where) => ghAs(where.ghUser, args, { cwd: where.cwd, on: where.on }).catch((e) => (where.cwd ? ghAs(where.ghUser, args, { on: where.on }) : Promise.reject(e)));
 async function gh(args, where) {
   let r = await ghIn(args, where);
   if (r.code !== 0 && TRANSIENT.test(r.stderr || r.stdout)) r = await ghIn(args, where);
@@ -36,10 +37,10 @@ export async function mentioned(where) {
   return JSON.parse(await gh(args, where)).map((pr) => pr.number);
 }
 
-// The login gh uses on each machine, read once.
+// The login gh uses on each machine as each account, read once.
 const logins = new Map();
 export async function me(where) {
-  const k = where.on ?? "";
+  const k = `${where.on ?? ""}|${where.ghUser ?? ""}`;
   if (!logins.has(k)) logins.set(k, (await gh(["api", "user", "--jq", ".login"], where)).trim());
   return logins.get(k);
 }

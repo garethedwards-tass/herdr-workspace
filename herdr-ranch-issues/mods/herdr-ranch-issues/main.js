@@ -31,7 +31,8 @@ const WEEK = 7 * 24 * 3600 * 1000, WIDE = 720, ROOMY = 520, PAGES = 30, COMMENTS
 const browse = (i) => i.url ?? `https://${i.site}/browse/${i.key}`;
 const isGithub = (x) => x?.provider === "github";
 const isLinear = (x) => x?.provider === "linear";
-const where = (repo, p) => ({ cwd: repo?.main, on: repo?.on, github: p.repo });
+// ghUser: the space's GitHub login (links.js context()), for gh to run as.
+const where = (repo, p, ghUser) => ({ cwd: repo?.main, on: repo?.on, github: p.repo, ghUser });
 // Jira descriptions and comments are ADF, GitHub's are Markdown already.
 const text = (body) => (typeof body === "string" ? body : adfToMarkdown(body));
 const home = (i) => (isGithub(i) ? "GitHub" : isLinear(i) ? "Linear" : "Jira");
@@ -131,7 +132,7 @@ export default class SpaceIssues extends View {
   // with Up/Down. No list, timers or commands here: the list's copy keeps those.
   pageOnly(p, cx) {
     this.only = { list: p.list ?? [], at: Math.max(0, (p.list ?? []).findIndex((i) => i.key === p.key)) };
-    this.repo = p.repo ?? null; this.github = p.github ?? null; this.kidsMap = p.kids ?? {}; this.pageW = 900; this.pages = new Map(); this.open = null; this.page = null; this.pageError = null;
+    this.repo = p.repo ?? null; this.github = p.github ?? null; this.ghUser = p.ghUser ?? ""; this.kidsMap = p.kids ?? {}; this.pageW = 900; this.pages = new Map(); this.open = null; this.page = null; this.pageError = null;
     this.handle = cx.focus_handle();
     // Focus can't move inside a render, so right after: Up/Down then reach the dialog.
     cx.timer.after(0, () => { try { this.handle.focus(); } catch { /* the pointer still works */ } });
@@ -156,7 +157,7 @@ export default class SpaceIssues extends View {
     const list = shown.includes(i) ? shown : [i];
     const kids = {};
     for (const x of this.issues) if (x.fields.parent) (kids[x.fields.parent.key] ??= []).push({ key: x.key, summary: x.fields.summary, done: false });
-    openPageDialog("herdr-ranch-issues", { key: i.key, list: list.length ? list : [i], repo: this.repo, github: this.github, kids, page: this.pages.get(pageKey(i)) ?? null });
+    openPageDialog("herdr-ranch-issues", { key: i.key, list: list.length ? list : [i], repo: this.repo, github: this.github, ghUser: this.ghUser, kids, page: this.pages.get(pageKey(i)) ?? null });
   }
 
   command(name, cx) {
@@ -213,15 +214,17 @@ export default class SpaceIssues extends View {
       try {
         const c = await context(space);
         if (!current()) return;
-        this.repo = c.repo; this.github = c.github;
+        // Another GitHub login is another "me".
+        if (c.ghUser !== this.ghUser) delete this.me[github.SITE];
+        this.repo = c.repo; this.github = c.github; this.ghUser = c.ghUser;
         const linked = await projects(c);
         if (!current()) return;
         this.projects = linked.projects; this.from = linked.from;
         if (!linked.projects.length) { this.setIssues([]); this.error = null; return; }
         const results = await Promise.all(linked.projects.map(async (p) => {
           if (isGithub(p)) {
-            this.me[p.site] ??= await github.me(where(c.repo, p));
-            return github.search(p, where(c.repo, p));
+            this.me[p.site] ??= await github.me(where(c.repo, p, c.ghUser));
+            return github.search(p, where(c.repo, p, c.ghUser));
           }
           if (isLinear(p)) {
             this.me[p.site] ??= await linear.me();
@@ -298,7 +301,7 @@ export default class SpaceIssues extends View {
     this.mentionsLoading = true;
     cx.spawn(async (cx) => {
       try {
-        const keys = (await Promise.all(projects.map((p) => (isGithub(p) ? github.mentioned(p, where(repo, p)) : isLinear(p) ? linear.watched(p) : watched(p))))).flat();
+        const keys = (await Promise.all(projects.map((p) => (isGithub(p) ? github.mentioned(p, where(repo, p, this.ghUser)) : isLinear(p) ? linear.watched(p) : watched(p))))).flat();
         if (seq === this.mentionsSeq && context === this.context) { this.mentions = new Set(keys); this.mentionsVersion++; }
       } catch (e) { if (seq === this.mentionsSeq && context === this.context) this.error = String(e?.message ?? e); }
       finally { if (seq === this.mentionsSeq) { this.mentionsLoading = false; cx.notify(); } }
@@ -360,8 +363,8 @@ export default class SpaceIssues extends View {
     // Jira names no pull requests: the space's repository is searched for the key. And the
     // commits on any branch of the space's repository whose message names it.
     const [page, prs, commits] = await Promise.all([
-      isGithub(i) ? github.issue(i, where(this.repo, i)) : isLinear(i) ? linear.issue(i) : issue(i.site, i.key),
-      !isGithub(i) && this.github ? github.prsFor(i.key, this.github, where(this.repo, { repo: this.github })).catch(() => []) : null,
+      isGithub(i) ? github.issue(i, where(this.repo, i, this.ghUser)) : isLinear(i) ? linear.issue(i) : issue(i.site, i.key),
+      !isGithub(i) && this.github ? github.prsFor(i.key, this.github, where(this.repo, { repo: this.github }, this.ghUser)).catch(() => []) : null,
       this.repo && (!isGithub(i) || sameRepo(i.repo, this.github)) ? commitsMentioning(i.key, this.repo) : null,
     ]);
     page.commits = commits;

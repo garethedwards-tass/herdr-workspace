@@ -4,6 +4,7 @@
 // read it. Anything else (another repository, gh signed out, no space) goes on to the browser.
 import { exec, spaces, shared } from "herdr";
 import { MODS, openIn, parseGithubLink, sameRepo } from "./xref.js";
+import { accountOf, ghAs, ghUserOf } from "./accounts.js";
 
 export { parseGithubLink };
 
@@ -16,19 +17,20 @@ export function spaceOf(source) {
 
 // The space's GitHub repository as the list finds it (links.js context(), which this handler
 // doesn't import: it brings the UI kit along): its Link space entry, else that of another space
-// on the same repository, else the folder's remote. null when there's none.
+// on the same repository, else the folder's remote. github null when there's none; ghUser is
+// the GitHub login of the space's account, which gh runs as.
 async function githubOf(space) {
   const links = shared("space-links") ?? {};
-  if (links[space.id]?.github) return links[space.id].github;
-  if (!space.folder) return null;
   const on = space.machine ?? undefined;
-  const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: space.folder, on }).catch(() => null);
-  if (common?.code !== 0) return null;
-  const main = common.stdout.trim().replace(/\/\.git\/?$/, "");
+  const common = space.folder ? await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: space.folder, on }).catch(() => null) : null;
+  const main = common?.code === 0 ? common.stdout.trim().replace(/\/\.git\/?$/, "") : null;
+  const ghUser = ghUserOf(accountOf(space, main ? { main, on: space.machine ?? null } : null));
+  if (links[space.id]?.github) return { github: links[space.id].github, ghUser };
+  if (!main) return { github: null, ghUser };
   const link = links[space.id] ?? Object.values(links).find((l) => l?.main === main && (l.on ?? null) === (space.machine ?? null));
-  if (link?.github) return link.github;
-  const r = await exec("gh", ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { cwd: main, on, timeout: 15000 }).catch(() => null);
-  return r?.code === 0 ? r.stdout.trim() || null : null;
+  if (link?.github) return { github: link.github, ghUser };
+  const r = await ghAs(ghUser, ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"], { cwd: main, on, timeout: 15000 }).catch(() => null);
+  return { github: r?.code === 0 ? r.stdout.trim() || null : null, ghUser };
 }
 
 export async function handleLink({ link, source }) {
@@ -36,10 +38,10 @@ export async function handleLink({ link, source }) {
   if (g?.kind !== "pr") return "pass";
   const space = spaceOf(source);
   if (!space) return "pass";
-  const github = await githubOf(space).catch(() => null);
+  const { github, ghUser } = await githubOf(space).catch(() => ({}));
   if (!sameRepo(github, g.github)) return "pass";
   // gh signed in, and allowed to read this repository, where the list runs it.
-  const r = await exec("gh", ["api", `repos/${g.github}/pulls/${g.number}`, "--jq", ".number"], { on: space.machine ?? undefined, timeout: 15000 }).catch(() => null);
+  const r = await ghAs(ghUser, ["api", `repos/${g.github}/pulls/${g.number}`, "--jq", ".number"], { on: space.machine ?? undefined, timeout: 15000 }).catch(() => null);
   if (r?.code !== 0 || Number(r.stdout.trim()) !== g.number) return "pass";
   openIn(MODS.prs, { number: g.number, github });
   return "handled";

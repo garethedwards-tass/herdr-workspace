@@ -185,7 +185,7 @@ export default class PullRequests extends View {
         if (!current()) return;
         this.unlinked = !c.github;
         if (!c.github) throw new Error("No GitHub repository for this space.");
-        const at = { cwd: c.repo?.main ?? (space.folder || undefined), on: space.machine ?? null, github: c.github, repo: c.repo, jira: c.link?.jira?.site ?? null, jiraKey: c.link?.jira?.key ?? null };
+        const at = { cwd: c.repo?.main ?? (space.folder || undefined), on: space.machine ?? null, github: c.github, ghUser: c.ghUser, repo: c.repo, jira: c.link?.jira?.site ?? null, jiraKey: c.link?.jira?.key ?? null };
         const login = await me(at), prs = await list(at, login);
         if (!current()) return;
         this.where = at; this.login = login; this.error = null;

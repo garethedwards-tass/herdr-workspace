@@ -120,9 +120,10 @@ test("new worktree: branch names from issues, git worktree add's arguments, wher
 
 test("issues: which tracker a link reads, and what looks like a key", () => {
   assert.deepEqual(source({ jira: { site: "s.atlassian.net", key: "ACME" }, github: "o/r" }), { kind: "jira", site: "s.atlassian.net", project: "ACME" });
-  assert.deepEqual(source({ jira: { site: "s", key: "T" }, issues: "github", github: "o/r" }), { kind: "github", repo: "o/r" });
+  assert.deepEqual(source({ jira: { site: "s", key: "T" }, issues: "github", github: "o/r" }), { kind: "github", repo: "o/r", ghUser: "" });
+  assert.deepEqual(source({ github: "o/r" }, null, "me"), { kind: "github", repo: "o/r", ghUser: "me" });
   assert.deepEqual(source({ issues: "linear", linear: { teamId: "t1" } }), { kind: "linear", team: "t1" });
-  assert.deepEqual(source(null, "o/detected"), { kind: "github", repo: "o/detected" });
+  assert.deepEqual(source(null, "o/detected"), { kind: "github", repo: "o/detected", ghUser: "" });
   assert.equal(source(null, null), null);
   assert.ok(looksLikeKey("ACME-12") && looksLikeKey("#4") && !looksLikeKey("acme") && !looksLikeKey("fix-12"));
 });
