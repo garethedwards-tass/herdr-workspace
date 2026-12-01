@@ -8,11 +8,12 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, props } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, props, checking } from "herdr";
 // ranch: what Herdr Ranch adds, and its git reads.
 import { dialogFor, start, spaceMenu, spaceTail, moreRow, looseRow, terminalRows, foldChevron, isOpen, worktreeSpaceRow, newSpaceMenu, programIcon, foldAllButton, boardButton, byAccount, accountFilterRow } from "./extras.js";
 import { writeIcons } from "./actions.js";
 import { checkUpstream } from "./upstream.js"; // ranch: say when Herdr changes the mod this copies
+import { syncLauncher } from "./launcher.js"; // ranch: Claude Code from Herdr's menus as the space's account
 import { agentPlaces, PLACES } from "./agents-at.js";
 import { probe, worktreesWithWork, arrange } from "./git.js";
 // Places looked at together (two git runs each). All at once, a few hundred spaces
@@ -107,6 +108,8 @@ export default class Spaces extends View {
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
+    // ranch: launch.sh and programs.json follow the accounts (launcher.js).
+    if (!checking()) { const sync = () => { syncLauncher().catch(() => null); }; sync(); cx.timer.every(5000, sync); }
     // Refresh only when the refs could have changed (see `due`).
     cx.timer.every(250, (cx) => this.checkNew(cx));
   }

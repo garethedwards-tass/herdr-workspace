@@ -381,3 +381,42 @@ test("repoName: a repo is named after its project folder, a bare one and a hidde
   assert.equal(repoName("/x/clif.git"), "clif");
   assert.equal(repoName("/x/clif/.bare"), "clif");
 });
+
+// launcher.js: Claude Code from Herdr's menus as the space's account, through launch.sh.
+import { launchScript, withClaudeRun, claudeRun } from "../herdr-ranch-spaces/mods/herdr-ranch-spaces/launcher.js";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("launchScript: the space's account, else its repository's, else the default's GitHub login", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "launch-"))), repo = join(dir, "repo"), other = join(dir, "other"), bin = join(dir, "bin");
+  for (const d of [repo, other, bin]) mkdirSync(d);
+  for (const d of [repo, other]) execFileSync("git", ["init", "-q", d]);
+  // hc answers with the terminal's labels; gh with a token per login.
+  writeFileSync(join(bin, "hc"), '#!/bin/sh\n[ "$2" = t1 ] && echo \'{"labels":{"herdr.space":"sp1","where":"x"}}\'\n', { mode: 0o755 });
+  writeFileSync(join(bin, "gh"), '#!/bin/sh\necho "tok-$4"\n', { mode: 0o755 });
+  const all = {
+    accounts: [{ id: "personal-1", label: "Personal", claudeDir: "~/.claude-personal", ghUser: "me" }],
+    spaces: { sp1: { account: "personal-1", main: "/elsewhere", on: null }, sp2: { account: "personal-1", main: repo, on: null } },
+    defaultGhUser: "work",
+  };
+  const file = join(dir, "launch.sh");
+  writeFileSync(file, launchScript(all));
+  const run = (cwd, term) => execFileSync("sh", ["-c", `. "$1"; printf '%s|%s|%s' "$CLAUDE_CONFIG_DIR" "$GH_TOKEN" "$HERDR_RANCH_ACCOUNT"`, "sh", file],
+    { cwd, env: { PATH: `${bin}:${process.env.PATH}`, HOME: "/h", ...(term ? { HC_TERMINAL_ID: term } : {}) } }).toString();
+  assert.equal(run(other, "t1"), "/h/.claude-personal|tok-me|personal-1"); // its space
+  assert.equal(run(repo, null), "/h/.claude-personal|tok-me|personal-1"); // its repository
+  assert.equal(run(other, null), "|tok-work|"); // neither: the default's login
+});
+
+test("withClaudeRun: sets claude's run, keeps the rest, leaves your own run alone", () => {
+  const mine = claudeRun("/app");
+  assert.deepEqual(JSON.parse(withClaudeRun(null, "/app")), { programs: { claude: { run: mine } } });
+  const kept = JSON.parse(withClaudeRun('{"programs":{"lazygit":{"name":"Git"},"claude":{"name":"C"}},"shells":["xonsh"]}', "/app"));
+  assert.deepEqual(kept, { programs: { lazygit: { name: "Git" }, claude: { name: "C", run: mine } }, shells: ["xonsh"] });
+  assert.equal(withClaudeRun('{"programs":{"claude":{"run":["my-claude"]}}}', "/app"), null);
+  assert.equal(withClaudeRun("{ bad", "/app"), null);
+  const same = withClaudeRun(null, "/app");
+  assert.equal(withClaudeRun(same, "/app"), same);
+});
