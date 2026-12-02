@@ -13,7 +13,7 @@ import { exec } from "herdr";
 
 export const projectDir = (configDir, cwd) => `${configDir}/projects/${cwd.replace(/[^A-Za-z0-9-]/g, "-")}`;
 const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
-const sh = (script) => exec("sh", ["-c", script]).then((r) => (r.code === 0 ? r.stdout : "")).catch(() => "");
+const sh = (script) => exec("sh", ["-c", script], { timeout: 30000 }).then((r) => (r.code === 0 ? r.stdout : "")).catch(() => "");
 
 // The live sessions (sessions/*.json) in each config folder, each with its `configDir`.
 export async function liveSessions(dirs) {

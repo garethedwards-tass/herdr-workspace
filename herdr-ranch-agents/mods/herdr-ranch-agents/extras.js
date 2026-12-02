@@ -17,7 +17,7 @@ import { liveSessions, configDirs, pickSession, projectDir, firstRead, readSince
 
 export const MOD = "herdr-ranch-agents";
 const SPIN = "mods/workspace-chrome/spinner.svg";
-const TICK = 4000, SESSIONS_EVERY = 15000, IDLE_EVERY = 20000;
+const TICK = 4000, SESSIONS_EVERY = 15000, IDLE_EVERY = 20000, STUCK = 90000;
 const TASK_GLYPH = { completed: "☑", in_progress: "◐", pending: "☐" };
 
 // Herdr's agents() lists only terminals whose agent is reporting a status right now. An agent that
@@ -66,8 +66,12 @@ export function start(v, cx) {
   v.sessions = []; v.sessionsAt = 0;
   const tick = (cx) => {
     restartAsked(v, cx);
-    if (v.reading) return;
-    v.reading = true;
+    // One pass at a time. A pass stuck on a command that never returns (hc and some reads have no
+    // timeout) would freeze the list on its last state, running subagents and all: after STUCK
+    // another pass starts, and the stuck one, should it ever end, leaves the flag alone.
+    if (v.reading && Date.now() - v.readingSince < STUCK) return;
+    const pass = v.readPass = (v.readPass ?? 0) + 1;
+    v.reading = true; v.readingSince = Date.now();
     cx.spawn(async (cx) => {
       try { if (await refresh(v)) cx.notify(); } catch { /* next tick */ }
       // Resume after a restart (resume.js): remember each session, bring back the ones a restart took.
@@ -78,7 +82,7 @@ export function start(v, cx) {
       try { const all = terminals(); if (await refreshCodex(v, liveAgents(agents(), all).filter(isCodex), all)) cx.notify(); } catch { /* next tick */ }
       // Antigravity agents (antigravity.js): their conversation, model and context.
       try { const all = terminals(); if (await refreshAgy(v, liveAgents(agents(), all).filter(isAgy), all)) cx.notify(); } catch { /* next tick */ }
-      v.reading = false;
+      if (pass === v.readPass) v.reading = false;
     });
   };
   tick(cx);
