@@ -52,6 +52,10 @@ test("pickSession, subagentOf, windows, names and paths", () => {
   assert.equal(subagentOf({ toolUseId: "t1", finished: false }, new Set(["t1"])).done, false);
   assert.equal(subagentOf({ toolUseId: "t1" }, new Set(["t1"])).done, true);
   assert.equal(subagentOf({ toolUseId: "t1", requestShape: "background" }, new Set(["t1"])).done, false);
+  // A forked skill (/code-review): no toolUseId nor finished; done once its own turn ended.
+  assert.equal(subagentOf({ name: "code-review" }, new Set()).done, false);
+  assert.equal(subagentOf({ name: "code-review", stopped: true }, new Set()).done, true);
+  assert.equal(subagentOf({ name: "code-review" }, new Set()).description, "code-review");
   assert.equal(windowOf({ requested: "claude-opus-5-5[1m]" }), 1_000_000);
   assert.equal(windowOf({ requested: "claude-opus-5-5" }), 200_000);
   assert.deepEqual([tokens(812), tokens(45300), tokens(1_234_567), tokens(34_000_000)], ["812", "45.3k", "1.2M", "34M"]);
