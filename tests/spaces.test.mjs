@@ -385,6 +385,7 @@ test("repoName: a repo is named after its project folder, a bare one and a hidde
 // launcher.js: Claude Code from Herdr's menus as the space's account, through launch.sh.
 import { launchScript, withClaudeRun, claudeRun } from "../herdr-ranch-spaces/mods/herdr-ranch-spaces/launcher.js";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -419,4 +420,32 @@ test("withClaudeRun: sets claude's run, keeps the rest, leaves your own run alon
   assert.equal(withClaudeRun("{ bad", "/app"), null);
   const same = withClaudeRun(null, "/app");
   assert.equal(withClaudeRun(same, "/app"), same);
+});
+
+test("launch.sh resume: a plain start gets an id and a signed OSC 7577; --ranch-resume resumes or starts fresh", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "resume-"))), bin = join(dir, "bin"), cfg = join(dir, "cfg");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "claude"), '#!/bin/sh\necho "ARGS $*"\n', { mode: 0o755 });
+  const file = join(dir, "launch.sh");
+  writeFileSync(file, launchScript({}, "/app"));
+  const run = (args, env) => execFileSync("sh", ["-c", `. ${file}; exec claude "$@"`, "sh", ...args],
+    { cwd: dir, env: { PATH: `${bin}:${process.env.PATH}`, HOME: dir, HERDR_RANCH_ACCOUNT: "x", CLAUDE_CONFIG_DIR: cfg, ...env } }).toString();
+  const out = run([], { OSC7577_TOKEN: "tok" });
+  const m = /\x1b\]7577;(.*?):mac=([0-9a-f]{64})\x1b\\/.exec(out);
+  assert.ok(m, out);
+  assert.equal(createHash("sha256").update(`${m[1]}:tok`).digest("hex"), m[2]);
+  const id = /ARGS --session-id ([0-9a-f-]{36})$/m.exec(out)?.[1];
+  assert.ok(id, out);
+  const f = Object.fromEntries(m[1].split(":").map((kv) => kv.split(/=(.*)/s).slice(0, 2)));
+  const argv = f.argv.split(",").map((x) => Buffer.from(x, "base64").toString());
+  assert.deepEqual([argv[0], argv[1], argv[3], argv[4], argv[5]], ["sh", "-c", "sh", "--ranch-resume", id]);
+  assert.equal(Buffer.from(f.cwd, "base64").toString(), dir);
+  // No token, or a start that picks its conversation: nothing announced, arguments untouched.
+  assert.equal(run(["--continue"], { OSC7577_TOKEN: "tok" }).trim(), "ARGS --continue");
+  assert.equal(run(["hi"], {}).trim(), "ARGS hi");
+  // Back after a restart: fresh with the same id until it has messages, then --resume.
+  assert.match(run(["--ranch-resume", id], {}), new RegExp(`ARGS --session-id ${id}$`, "m"));
+  const proj = join(cfg, "projects", dir.replace(/[^a-zA-Z0-9]/g, "-"));
+  mkdirSync(proj, { recursive: true }); writeFileSync(join(proj, `${id}.jsonl`), "{}\n");
+  assert.match(run(["--ranch-resume", id], {}), new RegExp(`ARGS --resume ${id}$`, "m"));
 });
