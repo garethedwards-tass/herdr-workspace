@@ -13,6 +13,7 @@ import { worktreeProps, worktreeLines, WORKTREE_H } from "./worktree.js";
 import { isCodex, refreshCodex, codexSnapshot, codexModel, codexShort, restartCodexAgent } from "./codex.js";
 import { isAgy, refreshAgy, agySnapshot, agyShort, restartAgyAgent } from "./antigravity.js";
 import { loadPrices, priceFor, costOf } from "./prices.js";
+import { openSubagent } from "./subview.js";
 import { liveSessions, configDirs, pickSession, projectDir, firstRead, readSince, subagents, apply, totals, windowOf, tokens, taskList } from "./claude.js";
 
 export const MOD = "herdr-ranch-agents";
@@ -167,7 +168,7 @@ export function snapshot(c) {
     title: st.title, model: st.model, effort: st.effort, mode: st.mode, context: st.context, window: win, guessed: !/\[1m\]/i.test(`${st.requested ?? ""}`),
     replies: tot.replies, output: tot.output, input: tot.input + tot.cacheWrite, cacheRead: tot.cacheRead, cost: st.cost, started: c.started,
     tasks: tl.list.map((t) => [t.status, t.subject]), tasksDone: tl.done,
-    subs: c.subs.map((s) => [s.type, s.description, s.done]), session: c.id,
+    subs: c.subs.map((s) => [s.type, s.description, s.done, { kind: s.kind, file: s.file }]), session: c.id,
     apiError: st.apiError?.text ?? null,
   };
 }
@@ -259,7 +260,7 @@ export function statsChip(v, a, t, status = null) {
 function menuItems(p) {
   const s = p.stats;
   return [
-    s ? { id: "details", label: "Usage details", hint: "›", go: () => openOverlay({ mod: MOD, kind: "popup", at: "pointer", width: 320, height: s.kind === "codex" ? 340 : 460, props: { stats: s } }) } : null,
+    s ? { id: "details", label: "Usage details", hint: "›", go: () => openOverlay({ mod: MOD, kind: "popup", at: "pointer", width: 320, height: (s.kind === "codex" ? 340 : 460) + (s.kind === "codex" && s.subs?.length ? 28 + 20 * Math.min(6, s.subs.length) : 0), props: { stats: s } }) } : null,
     p.pane ? { id: "focus", label: "Go to terminal", go: () => run("pane.focus", { pane: p.pane }) } : null,
     p.terminal ? { id: "pin", label: p.pinned ? "Unpin" : "Pin to the top", go: () => run("terminal.pin", { terminal: p.terminal, pinned: !p.pinned }) } : null,
     p.restart ? { id: "restart", label: "Restart", hint: "exit and resume", go: () => setShared(KEY_RESTART, { terminal: p.terminal, at: Date.now() }) } : null,
@@ -348,12 +349,14 @@ function lostMark(v, a, t) {
     .child(busy ? "Resuming" : "Resume");
 }
 
-// Rows under a Claude Code agent: its tasks (a summary that unfolds them) and its running subagents.
+// Rows under a Claude Code agent: its tasks (a summary that unfolds them) and its running subagents;
+// under an Antigravity agent, its running subagents. A click on a subagent shows its work (subview.js).
 export function claudeRows(v, a, t) {
   const c = v.claude?.get(a.address);
-  if (!c) return [];
+  const g = !c ? v.agy?.get(a.address) : null;
+  if (!c && !g) return [];
   const out = [];
-  const tl = taskList(c.st);
+  const tl = c ? taskList(c.st) : { list: [] };
   const row = (id) => h_flex().id(id).pl(39).pr(8).h(24).flex_none().gap(6).items_center().rounded(8).text_size(12).text_color(t.muted);
   if (tl.list.length) {
     const open = v.openTasks.has(a.address);
@@ -368,8 +371,10 @@ export function claudeRows(v, a, t) {
         .child(div().flex_1().min_w(0).truncate().text_color(task.status === "completed" ? t.dim : t.muted).child(task.subject)));
     }
   }
-  for (const s of c.subs.filter((x) => !x.done).slice(0, 6)) {
+  for (const s of (c ?? g).subs?.filter((x) => !x.done).slice(0, 6) ?? []) {
     out.push(row(`subagent-${a.address}-${s.id}`)
+      .when(Boolean(s.file), (el) => el.cursor_pointer().hover((x) => x.bg(t.hover)).tooltip("Show what it's doing")
+        .on_click((_e, cx) => { cx.stop_propagation(); openSubagent(MOD, s); }))
       .child(svg(SPIN).size(11).flex_none().text_color(t.working ?? t.accent).spin(900))
       .child(div().flex_none().text_color(t.dim).child(s.type))
       .child(div().flex_1().min_w(0).truncate().child(s.description)));
@@ -408,6 +413,7 @@ export function statsView(p, t) {
         .child(line("Input", `${tokens(tot.input)} new · ${tokens(tot.cacheRead)} from cache`)))
       .when(s.cost != null, (el) => el.child(line("Cost", `about $${s.cost.toFixed(2)} at your prices`)))
       .when(Boolean(s.started), (el) => el.child(line("Running for", since(s.started))))
+      .when(Boolean(s.subs?.length), (el) => el.child(head(`Subagents · ${s.subs.filter((x) => !x[2]).length} running`)).children(subRows(p, s, t)))
       .child(div().pt(8).text_size(10.5).text_color(t.dim).child((agy
         ? "From agy's files in ~/.gemini/antigravity-cli (an undocumented format: a number it can't read is left out)."
         : "From Codex's files in ~/.codex.")
@@ -432,11 +438,18 @@ export function statsView(p, t) {
         .child(div().w(12).flex_none().text_color(st === "completed" ? t.ansi2 : st === "in_progress" ? t.accent : t.dim).child(TASK_GLYPH[st] ?? "☐"))
         .child(div().flex_1().min_w(0).truncate().text_color(st === "completed" ? t.dim : t.foreground).child(subject)))))
     .when(s.subs.length > 0, (el) => el.child(head(`Subagents · ${s.subs.filter((x) => !x[2]).length} running`))
-      .children(s.subs.slice(0, 6).map(([type, desc, done], i) => h_flex().id(`st-sub-${i}`).h(20).gap(6).items_center()
-        .child(div().flex_none().text_color(done ? t.dim : t.accent).child(done ? "✓" : "●"))
-        .child(div().flex_none().text_color(t.dim).child(type))
-        .child(div().flex_1().min_w(0).truncate().text_color(done ? t.dim : t.foreground).child(desc)))))
+      .children(subRows(p, s, t)))
     .child(div().pt(8).text_size(10.5).text_color(t.dim).child(`From Claude Code's files in ~/.claude. ${s.guessed ? "The window size is an estimate." : ""}`));
+}
+
+// The popup's subagent rows: a click shows that subagent's work (subview.js).
+function subRows(p, s, t) {
+  return s.subs.slice(0, 6).map(([type, desc, done, src], i) => h_flex().id(`st-sub-${i}`).h(20).gap(6).items_center().rounded(4)
+    .when(Boolean(src?.file), (el) => el.cursor_pointer().hover((x) => x.bg(t.hover))
+      .on_click(() => { closeOverlay(p.overlay); openSubagent(MOD, { ...src, type, description: desc }); }))
+    .child(div().flex_none().text_color(done ? t.dim : t.accent).child(done ? "✓" : "●"))
+    .child(div().flex_none().text_color(t.dim).child(type))
+    .child(div().flex_1().min_w(0).truncate().text_color(done ? t.dim : t.foreground).child(desc)));
 }
 
 // --- The account filter ------------------------------------------------------------------------

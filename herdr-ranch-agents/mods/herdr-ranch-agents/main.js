@@ -10,6 +10,7 @@ import { agents, terminals, panes, focused, spaces, run, theme, shared, setShare
 import { publishPlaces } from "./places.js";
 import { checkUpstream } from "./upstream.js"; // ranch: say when Herdr changes the mod this copies
 import { refreshWorktrees, worktreeMark } from "./worktree.js";
+import { startSubagent, subagentView } from "./subview.js"; // ranch
 import { accountMark, start, statsChip, claudeRows, statsView, statsMenu, liveAgents, quietMark, openAgentMenu, byAccount, accountFilterRow, accountFilterOf } from "./extras.js";
 
 function find(node, id) {
@@ -103,6 +104,7 @@ function icon(p, size, color) {
 
 export default class Agents extends View {
   init(_props, cx) {
+    if (props()?.sub) { this.subProps = props(); return startSubagent(this, cx); } // ranch: a subagent's work (subview.js)
     if (props()?.sortMenu || props()?.stats || props()?.menu) return; // ranch: the stats popup and the agent menu are copies of their own
     start(this, cx); // ranch
     checkUpstream("agents", "0.1.17", "ba9aedf9a3c6f5180800dab7318ee3193bef44a6aa40fe2381df6fd1a6ecba4f"); // ranch: the copy's source
@@ -252,6 +254,7 @@ export default class Agents extends View {
     // ranch: the pill's menu (stats is null for an agent without Claude Code's records, e.g. Codex), or Usage details
     if (props()?.menu) return statsMenu(props(), t);
     if (props()?.stats) return statsView(props(), t);
+    if (props()?.sub) return subagentView(this, props(), t); // ranch
     const collapsed = narrow();
     const folded = !collapsed && isFolded("agents"); // ranch: the panel folded to its header
     const sort = sortOf();

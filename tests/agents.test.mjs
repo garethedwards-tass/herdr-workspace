@@ -350,3 +350,37 @@ test("moveScript: copies a conversation and its subagents, never over one; 3 whe
   assert.equal(run("none"), 3);
   execFileSync("rm", ["-rf", root]);
 });
+
+import { claudeSteps, claudeTask, agySteps, agyTask, agyToolText, toolSummary } from "../herdr-ranch-agents/mods/herdr-ranch-agents/subview.js";
+import { parseAgySubagents } from "../herdr-ranch-agents/mods/herdr-ranch-agents/antigravity.js";
+
+test("a subagent's work: Claude Code's transcript", () => {
+  const first = JSON.stringify({ type: "user", message: { role: "user", content: "Review PR 250" } });
+  assert.equal(claudeTask(first), "Review PR 250");
+  assert.equal(claudeTask(`{"type":"user","message":{"content":"Review the diff\\nline two`), "Review the diff\nline two"); // cut short
+  const tail = ["cut short…", JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Looking." }, { type: "tool_use", id: "u1", name: "Bash", input: { command: "gh pr diff 250", description: "Get the diff" } }], stop_reason: "tool_use" } }),
+    JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u1", is_error: true, content: "no" }] } })].join("\n");
+  let r = claudeSteps(tail);
+  assert.deepEqual(r.steps, [{ kind: "say", text: "Looking." }, { kind: "tool", name: "Bash", text: "Get the diff", error: true }]);
+  assert.equal(r.done, false);
+  r = claudeSteps(`${tail}\n${JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "Done." }], stop_reason: "end_turn" } })}`);
+  assert.equal(r.done, true);
+  assert.equal(toolSummary({ file_path: "/a/b.js" }), "/a/b.js");
+});
+
+test("a subagent's work: agy's transcript and subagent list", () => {
+  assert.equal(agyTask(JSON.stringify({ content: "<SYSTEM_MESSAGE>\n[Message] sender=x content=Review the Rust core\n- a\n</SYSTEM_MESSAGE>" })), "Review the Rust core\n- a");
+  assert.equal(agyToolText({ CommandLine: '"ls -la"', toolSummary: '"List files"' }), "List files");
+  assert.equal(agyToolText({ Path: '"/x/y.rs"' }), "/x/y.rs");
+  const step = (o) => JSON.stringify({ source: "MODEL", type: "PLANNER_RESPONSE", status: "DONE", ...o });
+  const tail = [step({ content: "Starting", tool_calls: [{ name: "run_command", args: { CommandLine: '"find ."' } }] }), JSON.stringify({ source: "MODEL", type: "GENERIC", status: "DONE", content: "output" })].join("\n");
+  let r = agySteps(tail, false);
+  assert.deepEqual(r.steps, [{ kind: "say", text: "Starting" }, { kind: "tool", name: "run_command", text: "find ." }]);
+  assert.equal(r.done, false);
+  r = agySteps(`${tail}\n${step({ content: "All done" })}`, false);
+  assert.equal(r.done, true);
+  const id = "3d3851bd-4ec1-4f8f-b476-102cb78de006", rec = JSON.stringify({ conversationId: id, subagentDescriptor: { typeName: "research", role: "Rust Reviewer" }, state: "SUBAGENT_STATE_ALIVE" });
+  const subs = parseAgySubagents([`-\t{"step_index":81,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"\t${rec}`, `T\t{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"\t${rec}`, "garbage"].join("\n"), "/b");
+  assert.deepEqual(subs.map((s) => [s.type, s.description, s.done]), [["research", "Rust Reviewer", true], ["research", "Rust Reviewer", false]]);
+  assert.equal(subs[0].file, `/b/${id}/.system_generated/logs/transcript.jsonl`);
+});

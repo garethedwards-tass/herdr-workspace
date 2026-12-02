@@ -190,9 +190,12 @@ export function utf8Length(s) {
 // A subagent its meta can't account for (a forked skill such as /code-review: no toolUseId, no
 // finished) is done when its own transcript's last reply ended its turn ("S" before its meta).
 export async function subagents(dir, file, max = 8) {
-  const out = await sh(`d=${q(dir)}/subagents; [ -d "$d" ] || exit 0; ls -t "$d"/*.meta.json 2>/dev/null | head -n ${max} | while read -r m; do r=$(tail -c 16384 "\${m%.meta.json}.jsonl" 2>/dev/null | grep -o '"stop_reason":"[a-z_]*"' | tail -n 1); [ "$r" = '"stop_reason":"end_turn"' ] && printf S || printf -- -; tr -d '\\n' < "$m"; echo; done`);
+  const out = await sh(`d=${q(dir)}/subagents; [ -d "$d" ] || exit 0; ls -t "$d"/*.meta.json 2>/dev/null | head -n ${max} | while read -r m; do r=$(tail -c 16384 "\${m%.meta.json}.jsonl" 2>/dev/null | grep -o '"stop_reason":"[a-z_]*"' | tail -n 1); [ "$r" = '"stop_reason":"end_turn"' ] && printf S || printf -- -; printf '%s\\t' "\${m%.meta.json}.jsonl"; tr -d '\\n' < "$m"; echo; done`);
   const metas = [];
-  for (const line of out.split("\n")) { try { if (line.length > 1) metas.push({ ...JSON.parse(line.slice(1)), stopped: line[0] === "S" }); } catch {} }
+  for (const line of out.split("\n")) {
+    const tab = line.indexOf("\t");
+    try { if (tab > 0) metas.push({ ...JSON.parse(line.slice(tab + 1)), stopped: line[0] === "S", file: line.slice(1, tab) }); } catch { /* being written */ }
+  }
   const ids = metas.map((m) => m.toolUseId).filter((x) => /^[A-Za-z0-9_]+$/.test(x ?? ""));
   let returned = new Set();
   if (ids.length) {
@@ -205,7 +208,7 @@ export async function subagents(dir, file, max = 8) {
 export function subagentOf(m, returned) {
   const background = m.requestShape === "background";
   const done = typeof m.finished === "boolean" ? m.finished : m.toolUseId ? !background && returned.has(m.toolUseId) : Boolean(m.stopped);
-  return { id: m.toolUseId ?? m.description ?? m.name, type: m.agentType ?? "agent", description: m.description ?? m.name ?? "", background, done };
+  return { id: m.toolUseId ?? m.description ?? m.name, type: m.agentType ?? "agent", description: m.description ?? m.name ?? "", background, done, kind: "claude", file: m.file ?? null };
 }
 
 // The tasks in order, and "n of m" done.
