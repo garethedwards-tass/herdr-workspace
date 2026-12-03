@@ -13,7 +13,7 @@ import { openOverlay, closeOverlay, exec } from "herdr";
 
 const SPIN = "mods/workspace-chrome/spinner.svg";
 const MONO = "Menlo";
-const EVERY = 2000, MAX_STEPS = 120, TAIL_BYTES = 400000;
+const EVERY = 2000, MAX_STEPS = 120, TAIL_BYTES = 400000, STALE = 900;
 const clip = (s, n) => { const x = String(s ?? "").trim(); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
 const oneLine = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
@@ -116,13 +116,13 @@ export function agySteps(tail, cut = true) {
 
 // The first line (at most 200 kB of it) and the last TAIL_BYTES, and whether the tail was cut.
 async function ends(file) {
-  const script = 'f=$1; [ -f "$f" ] || exit 3; head -n 1 "$f" | head -c 200000; printf "\\n\\036"; s=$(wc -c < "$f"); if [ "$s" -gt "$2" ]; then printf C; else printf W; fi; tail -c "$2" "$f"';
+  const script = 'f=$1; [ -f "$f" ] || exit 3; n=$(date +%s); w=$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null || echo "$n"); printf "%s\\n" "$((n - w))"; head -n 1 "$f" | head -c 200000; printf "\\n\\036"; s=$(wc -c < "$f"); if [ "$s" -gt "$2" ]; then printf C; else printf W; fi; tail -c "$2" "$f"';
   const r = await exec("sh", ["-c", script, "sh", file, String(TAIL_BYTES)], { timeout: 15000 }).catch(() => null);
   if (r?.code !== 0) return null;
   const at = r.stdout.indexOf("\n\x1e");
   if (at < 0) return null;
-  const rest = r.stdout.slice(at + 2);
-  return { first: r.stdout.slice(0, at), cut: rest[0] === "C", tail: rest.slice(1) };
+  const rest = r.stdout.slice(at + 2), nl = r.stdout.indexOf("\n");
+  return { age: Number(r.stdout.slice(0, nl)), first: r.stdout.slice(nl + 1, at), cut: rest[0] === "C", tail: rest.slice(1) };
 }
 
 export async function readSubagent(sub) {
@@ -130,7 +130,9 @@ export async function readSubagent(sub) {
   if (!e) return { missing: true, steps: [], task: "", done: false };
   const agy = sub.kind === "agy";
   const { steps, done } = agy ? agySteps(e.tail, e.cut) : claudeSteps(e.tail, e.cut);
-  return { task: agy ? agyTask(e.first) : claudeTask(e.first), steps: steps.slice(-MAX_STEPS), done, earlier: e.cut };
+  // Cut off mid-step (stopped, or the agent quit): no final reply ever comes.
+  const stopped = !done && e.age > STALE;
+  return { task: agy ? agyTask(e.first) : claudeTask(e.first), steps: steps.slice(-MAX_STEPS), done: done || stopped, stopped, earlier: e.cut };
 }
 
 // The window's view: v.subState, read now and every EVERY ms until it's finished.
@@ -151,9 +153,9 @@ export function startSubagent(v, cx) {
 export function subagentView(v, p, t) {
   const s = v.subState, sub = p.sub;
   const head = (text) => div().pt(10).pb(4).text_size(11).text_color(t.muted).child(text);
-  const status = !s ? "Reading…" : s.missing ? "Its transcript isn't there any more" : s.done ? "Finished" : "Running";
+  const status = !s ? "Reading…" : s.missing ? "Its transcript isn't there any more" : s.stopped ? "Stopped: no activity for a while" : s.done ? "Finished" : "Running";
   const steps = [...(s?.steps ?? [])].reverse();
-  const last = s?.done ? steps.find((x) => x.kind === "say") : null;
+  const last = s?.done && !s.stopped ? steps.find((x) => x.kind === "say") : null;
   const stepRow = (x, i) => x.kind === "tool"
     ? h_flex().id(`sa-step-${i}`).w_full().min_h(22).gap(8).items_start().py(2)
       .child(div().flex_none().w(110).truncate().font_family(MONO).text_size(11.5).text_color(x.error ? t.ansi1 : t.accent).child(x.name))
@@ -162,7 +164,7 @@ export function subagentView(v, p, t) {
   return v_flex().id("subagent").size_full().p(14).gap(2).bg(t.popover).text_size(12.5)
     .on_key_down((e) => { if (e.key === "escape") closeOverlay(p.overlay); })
     .child(h_flex().gap(8).items_center()
-      .child(s && !s.done && !s.missing ? svg(SPIN).size(12).flex_none().text_color(t.working ?? t.accent).spin(900) : div().flex_none().text_color(s?.done ? t.ansi2 : t.dim).child(s?.done ? "✓" : "•"))
+      .child(s && !s.done && !s.missing ? svg(SPIN).size(12).flex_none().text_color(t.working ?? t.accent).spin(900) : div().flex_none().text_color(s?.done && !s.stopped ? t.ansi2 : t.dim).child(s?.done && !s.stopped ? "✓" : "•"))
       .child(div().flex_none().text_color(t.dim).child(sub.type ?? "subagent"))
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(sub.description || "Subagent"))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(status))

@@ -81,29 +81,34 @@ export async function readAgy(id, since = -1) {
 // A conversation's subagents, newest first (at most `max`). agy records each one it starts in
 // brain/<id>/.system_generated/subagents/<child>.json (its type and role); its "state" stays
 // ALIVE after it finishes, so finished is read from the child's own transcript: its last step a
-// finished reply that calls no tools. One line each: "T" when that step calls tools, else "-",
-// a tab, the step's start, a tab, the record.
-export function parseAgySubagents(out, brain) {
+// finished reply that calls no tools. One cut off mid-step (stopped, or agy quit) never gets
+// that reply: one whose transcript hasn't changed for STALE seconds, or IDLE_STALE while its
+// parent is idle, counts as done too. One line each: "T" when that step calls tools, else "-",
+// a tab, the step's start, a tab, seconds since the transcript changed, a tab, the record.
+const STALE = 900, IDLE_STALE = 120;
+export function parseAgySubagents(out, brain, parentIdle = false) {
   const subs = [];
   for (const line of (out ?? "").split("\n")) {
-    const [tools, headText, rec] = line.split("\t");
+    const [tools, headText, ageText, rec] = line.split("\t");
     let m = null;
     try { m = JSON.parse(rec ?? ""); } catch { continue; }
     if (!ID.test(m?.conversationId ?? "")) continue;
     const h = headText ?? "";
-    const done = tools !== "T" && /"source":"MODEL"/.test(h) && /"type":"PLANNER_RESPONSE"/.test(h) && /"status":"DONE"/.test(h);
+    const age = Number(ageText);
+    const finished = tools !== "T" && /"source":"MODEL"/.test(h) && /"type":"PLANNER_RESPONSE"/.test(h) && /"status":"DONE"/.test(h);
+    const done = finished || (Number.isFinite(age) && age > (parentIdle ? IDLE_STALE : STALE));
     const d = m.subagentDescriptor ?? {};
     subs.push({ id: m.conversationId, type: String(d.typeName ?? "subagent"), description: String(d.role ?? ""), background: true, done,
       kind: "agy", file: `${brain}/${m.conversationId}/.system_generated/logs/transcript.jsonl` });
   }
   return subs;
 }
-export async function agySubagents(id, max = 8) {
+export async function agySubagents(id, parentIdle = false, max = 8) {
   if (!ID.test(id ?? "")) return [];
   const brain = `${DIR()}/brain`;
-  const script = 'd=$1/$2/.system_generated/subagents; [ -d "$d" ] || exit 0; ls -t "$d"/*.json 2>/dev/null | head -n "$3" | while read -r m; do c=$(basename "$m" .json); t=$1/$c/.system_generated/logs/transcript.jsonl; k=-; tail -n 1 "$t" 2>/dev/null | grep -q \'"tool_calls"\' && k=T; printf "%s\\t%s\\t" "$k" "$(tail -n 1 "$t" 2>/dev/null | cut -c1-200 | tr -d "\\t")"; tr -d "\\n\\t" < "$m"; echo; done';
+  const script = 'd=$1/$2/.system_generated/subagents; [ -d "$d" ] || exit 0; ls -t "$d"/*.json 2>/dev/null | head -n "$3" | while read -r m; do c=$(basename "$m" .json); t=$1/$c/.system_generated/logs/transcript.jsonl; k=-; tail -n 1 "$t" 2>/dev/null | grep -q \'"tool_calls"\' && k=T; n=$(date +%s); w=$(stat -f %m "$t" 2>/dev/null || stat -c %Y "$t" 2>/dev/null || echo "$n"); printf "%s\\t%s\\t%s\\t" "$k" "$(tail -n 1 "$t" 2>/dev/null | cut -c1-200 | tr -d "\\t")" "$((n - w))"; tr -d "\\n\\t" < "$m"; echo; done';
   const r = await exec("sh", ["-c", script, "sh", brain, id, String(max)], { timeout: 10000 }).catch(() => null);
-  return parseAgySubagents(r?.code === 0 ? r.stdout : "", brain);
+  return parseAgySubagents(r?.code === 0 ? r.stdout : "", brain, parentIdle);
 }
 
 // agy's footer line, from the bottom of a screen: { model, effort } (either may be null).
@@ -180,7 +185,7 @@ export async function refreshAgy(v, mine, all) {
     if (foot.model) c.st.model = foot.model;
     if (foot.model) c.st.effort = foot.effort;
     if (JSON.stringify(c.st) !== before) changed = true;
-    const subs = await agySubagents(c.id);
+    const subs = await agySubagents(c.id, a.status !== "working");
     if (JSON.stringify(subs) !== JSON.stringify(c.subs ?? [])) { c.subs = subs; changed = true; }
   }
   for (const k of [...v.agy.keys()]) if (!seen.has(k)) { v.agy.delete(k); changed = true; }

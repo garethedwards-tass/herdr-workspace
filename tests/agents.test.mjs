@@ -380,7 +380,12 @@ test("a subagent's work: agy's transcript and subagent list", () => {
   r = agySteps(`${tail}\n${step({ content: "All done" })}`, false);
   assert.equal(r.done, true);
   const id = "3d3851bd-4ec1-4f8f-b476-102cb78de006", rec = JSON.stringify({ conversationId: id, subagentDescriptor: { typeName: "research", role: "Rust Reviewer" }, state: "SUBAGENT_STATE_ALIVE" });
-  const subs = parseAgySubagents([`-\t{"step_index":81,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"\t${rec}`, `T\t{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"\t${rec}`, "garbage"].join("\n"), "/b");
-  assert.deepEqual(subs.map((s) => [s.type, s.description, s.done]), [["research", "Rust Reviewer", true], ["research", "Rust Reviewer", false]]);
+  const lines = [`-\t{"step_index":81,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"\t5\t${rec}`, `T\t{"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE"\t5\t${rec}`,
+    `-\t{"source":"MODEL","type":"GENERIC","status":"DONE"\t300\t${rec}`, `-\t{"source":"MODEL","type":"GENERIC","status":"DONE"\t5000\t${rec}`, "garbage"].join("\n");
+  const subs = parseAgySubagents(lines, "/b");
+  // Finished; mid-tools; cut off 5 min ago (parent working: still running); cut off long ago: stopped.
+  assert.deepEqual(subs.map((s) => [s.type, s.description, s.done]), [["research", "Rust Reviewer", true], ["research", "Rust Reviewer", false], ["research", "Rust Reviewer", false], ["research", "Rust Reviewer", true]]);
+  // Its parent idle: quiet for 5 minutes is stopped too.
+  assert.equal(parseAgySubagents(lines, "/b", true)[2].done, true);
   assert.equal(subs[0].file, `/b/${id}/.system_generated/logs/transcript.jsonl`);
 });
