@@ -4,6 +4,7 @@ Versions of the Herdr Ranch suite: the Issues, Pull requests and Reviews mods an
 
 ## Unreleased
 
+- **Files takes in Herdr 0.1.20.** Paths join correctly when a folder is the filesystem root, WSL on Windows lists folders the Unix way, and Files can sit borderless in a layout that asks for it (`bare`).
 - **Agents: see what a subagent is doing.** Click a running subagent under an agent, or one in **Usage details**, to open its work: what it was asked, the tools it called and what it said (newest first), and its last reply once it has finished. It updates every couple of seconds while it runs. Read only.
 - **Agents: Antigravity's subagents.** An Antigravity agent's running subagents show under it like Claude Code's, with their type and role, and **Usage details** lists its recent ones. Antigravity marks every subagent alive even after it finishes, so Agents goes by each one's own last step. One cut off mid-step never sends a last reply: one whose transcript hasn't changed for 15 minutes (2 while its agent is idle) counts as stopped, and its window says so.
 - **Agents: a forked skill's subagent no longer shows as running forever.** A skill that runs as its own subagent (`/code-review`) leaves no call id or finished flag behind, so Agents never saw it end. It now counts as done once its own conversation's last reply ends its turn, and shows the skill's name.
