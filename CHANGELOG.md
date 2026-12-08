@@ -4,6 +4,7 @@ Versions of the Herdr Ranch suite: the Issues, Pull requests and Reviews mods an
 
 ## Unreleased
 
+- **Tab bar: counts of tabs out of view** (from Herdr 0.1.21). With more tabs than fit, the scrollbar under the mod-buttons tab bar gives way to a count at each end (‹ 6, 8 ›) of the tabs scrolled off that side, with a fade where they go. Click a count to list those tabs, with their agents' status, and pick one.
 - **Ask before closing a tab or pane.** Herdr asked before closing a space but not a tab or a pane, so ⌘W or a stray click on ✕ could end an agent mid-task. In the mod-buttons layout, the tab's ✕, its right-click **Close…**, the pane header's ✕, ⌘W and ⇧⌘W now ask first and say what would end (each terminal, its agent and status). Enter closes, Esc keeps it. A tab or pane with no terminal closes at once. ⌘W and ⇧⌘W need the new `mod-buttons/keys.json` merged into Herdr's. The pane header is a copy of Herdr's (`mod-buttons-pane`); a terminal's own right-click menu (Herdr's) still closes without asking.
 - **Files takes in Herdr 0.1.20.** Paths join correctly when a folder is the filesystem root, WSL on Windows lists folders the Unix way, and Files can sit borderless in a layout that asks for it (`bare`).
 - **Agents: see what a subagent is doing.** Click a running subagent under an agent, or one in **Usage details**, to open its work: what it was asked, the tools it called and what it said (newest first), and its last reply once it has finished. It updates every couple of seconds while it runs. Read only.

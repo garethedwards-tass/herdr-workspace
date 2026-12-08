@@ -27,6 +27,7 @@ Herdr's own "Herdr" layout, with one change: the tab bar shows a button next to 
 
 - **Counts on buttons:** `shared("mod-badges")[<mod>]` is a number (every space) or `{ <space id>: number }` (per space; the shown space's is drawn). A positive count shows as a small accent pill after the label (99+ above 99); 0 or missing shows nothing.
 
+- **Tabs out of view** (as Herdr 0.1.21's `sheet-tabs`): the tab strip scrolls without a scrollbar. Each tab's width is measured (`on_size_change`, divided by the zoom), and 30 ms after a change the tabs at least partly off each side (4 px slack for rounding) show as a count (‹ n, n ›) with a fade. A count opens `tab-menu.js`'s list of those tabs (props `{ hiddenTabs }`).
 - **Closing asks first** (`close.js`): the tab's ✕, its right-click menu's **Close…** (`tab-menu.js`, in place of Herdr's `menu`, which closes at once), the pane header's ✕ and the `close-tab` and `close-pane` commands (`keys.json`: ⌘W, ⇧⌘W) open Herdr's `confirm` dialog naming each terminal that would end, with its agent status. It runs `tab.close {confirmed: true}` or `pane.close` on Enter. A tab or pane without a terminal closes at once. `mod-buttons-pane` (the pane header) keeps an identical `close.js` (a test checks).
 
 ## Built from
