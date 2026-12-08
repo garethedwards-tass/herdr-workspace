@@ -1,0 +1,9 @@
+{
+  "version": "0.6.0",
+  "place": "none",
+  "title": "Pane header",
+  "cloned_from": {
+    "name": "pane",
+    "version": "0.1.20"
+  }
+}

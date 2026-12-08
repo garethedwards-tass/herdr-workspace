@@ -1,0 +1,6 @@
+{
+  "global": {
+    "cmd-w": "mod-buttons-bar.close-tab",
+    "cmd-shift-w": "mod-buttons-bar.close-pane"
+  }
+}

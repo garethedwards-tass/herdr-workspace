@@ -98,7 +98,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "mod-buttons-pane"
                     },
                     "reveal": "always",
                     "height": 30,

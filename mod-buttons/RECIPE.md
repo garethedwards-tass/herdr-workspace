@@ -27,9 +27,12 @@ Herdr's own "Herdr" layout, with one change: the tab bar shows a button next to 
 
 - **Counts on buttons:** `shared("mod-badges")[<mod>]` is a number (every space) or `{ <space id>: number }` (per space; the shown space's is drawn). A positive count shows as a small accent pill after the label (99+ above 99); 0 or missing shows nothing.
 
+- **Closing asks first** (`close.js`): the tab's ✕, its right-click menu's **Close…** (`tab-menu.js`, in place of Herdr's `menu`, which closes at once), the pane header's ✕ and the `close-tab` and `close-pane` commands (`keys.json`: ⌘W, ⇧⌘W) open Herdr's `confirm` dialog naming each terminal that would end, with its agent status. It runs `tab.close {confirmed: true}` or `pane.close` on Enter. A tab or pane without a terminal closes at once. `mod-buttons-pane` (the pane header) keeps an identical `close.js` (a test checks).
+
 ## Built from
 
-- `layouts/mod-buttons.json`: a `layout.clone` of `main` (0.1.9) with the `tabs` block pointed at `mod-buttons-bar`, the `spaces` block at `herdr-ranch-spaces`, the `agents` block at `herdr-ranch-agents`, the `files` block at `herdr-ranch-files` and `"preview": "layouts/mod-buttons.svg"`. The `panel-body` stack starts with `files` (Herdr's) and `changes`, which shows this repository's `herdr-ranch-changes` (point it back to Herdr's `changes` mod without it).
+- `layouts/mod-buttons.json`: a `layout.clone` of `main` (0.1.9) with the `tabs` block pointed at `mod-buttons-bar`, the pane header at `mod-buttons-pane`, the `spaces` block at `herdr-ranch-spaces`, the `agents` block at `herdr-ranch-agents`, the `files` block at `herdr-ranch-files` and `"preview": "layouts/mod-buttons.svg"`. The `panel-body` stack starts with `files` (Herdr's) and `changes`, which shows this repository's `herdr-ranch-changes` (point it back to Herdr's `changes` mod without it).
+- `mods/mod-buttons-pane/`: a copy of Herdr's `pane` (0.1.20) whose ✕ calls `closePane`.
 - `mods/mod-buttons-bar/`: a `mod.clone` of `tabs` (0.1.9). Added: `scan()` (list mods, read `button`, copy icons), `syncLayout()` (panel blocks), `tabButton()`, reading `opens` from `mod-settings`, and a `nextCommand` loop for `rescan`.
 - herdr: `spaces`, `panes`, `openOverlay` (Herdr's `new-menu` and `menu`), `theme`, `window`, `settings`, `run` (`layout.set`, `layout.select`, `layout.show`, `layout.hide`, `tab.new`, `tab.select`), `layout`, `shared` (`mod-settings`), `exec`, `nextCommand`, `appHome`.
 - Programs: `sh` (`tr`, `cmp`, `cp`, `mkdir`). Reads `mod.json` files of all installed mods; writes only `mods/mod-buttons-bar/icons/`.

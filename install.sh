@@ -91,9 +91,11 @@ if [ "$layout" = yes ]; then
     if [ -f "$t" ] && ! cmp -s "$f" "$t"; then cp "$t" "$t.bak" && echo "kept your previous $(basename "$t") as $(basename "$t").bak"; fi
     cp "$f" "$t"
   done
-  rm -rf "$dest/mod-buttons-bar.new" && cp -R "$repo/mod-buttons/mods/mod-buttons-bar" "$dest/mod-buttons-bar.new"
-  rm -rf "$dest/mod-buttons-bar" && mv "$dest/mod-buttons-bar.new" "$dest/mod-buttons-bar"
-  if have_app; then herdr-app check "$dest/mod-buttons-bar" || true; fi
+  for m in mod-buttons-bar mod-buttons-pane; do
+    rm -rf "$dest/$m.new" && cp -R "$repo/mod-buttons/mods/$m" "$dest/$m.new"
+    rm -rf "$dest/$m" && mv "$dest/$m.new" "$dest/$m"
+    if have_app; then herdr-app check "$dest/$m" || true; fi
+  done
   echo "installed the mod-buttons layout: herdr-app do layout.switch '{\"name\":\"mod-buttons\"}'"
 fi
 

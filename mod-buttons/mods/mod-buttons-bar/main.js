@@ -1,6 +1,8 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, exec, nextCommand, appHome } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, exec, nextCommand, appHome, props, focused } from "herdr";
+import { closeTab, closePane } from "./close.js";
+import { openTabMenu, tabMenuView } from "./tab-menu.js";
 
 // Buttons that mods declare in their own mod.json, next to Files and Changes:
 //   "button": { "label": "PRs", "icon": "pr.svg", "opens": "panel" | "tab", "order": 10 }
@@ -89,8 +91,13 @@ function find(node, id) {
   return null;
 }
 
+// A tab's name for the close dialog, when someone named it.
+const tabName = (id) => { const c = spaces().flatMap((s) => s.tabs ?? []).find((x) => x.id === id); return c?.named ? c.name : null; };
+
 export default class Tabs extends View {
   init(_props, cx) {
+    // Opened as a tab's right-click menu (tab-menu.js): only that.
+    if (props()?.tabMenu) { this.handle = cx.focus_handle(); this.handle.focus(); return; }
     this.pressed = null;
     // Storage can be missing or hold something unreadable: start with no choices then.
     try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}") ?? {}; } catch { this.panels = {}; }
@@ -101,8 +108,18 @@ export default class Tabs extends View {
       this.buttons = buttons; this.installed = installed; this.background = background ?? []; this.synced = null; cx.notify();
     });
     rescan(cx);
-    // `herdr-app do mod-buttons-bar.rescan` after installing or removing a mod.
-    cx.spawn(async (cx) => { try { for (;;) if (await nextCommand() === "rescan") rescan(cx); } catch { /* reloading */ } });
+    // `herdr-app do mod-buttons-bar.rescan` after installing or removing a mod. close-tab and
+    // close-pane (Cmd+W and Cmd+Shift+W in keys.json) close the focused one, asking first.
+    cx.spawn(async (cx) => {
+      try {
+        for (;;) {
+          const c = await nextCommand(), f = focused();
+          if (c === "rescan") rescan(cx);
+          else if (c === "close-tab" && f?.tab) closeTab(f.tab, tabName(f.tab));
+          else if (c === "close-pane" && f?.pane) closePane(f.pane);
+        }
+      } catch { /* reloading */ }
+    });
   }
 
   // The side panel is remembered per space: switching shows that space's choice
@@ -144,6 +161,7 @@ export default class Tabs extends View {
 
   render() {
     const t = theme();
+    if (props()?.tabMenu) return tabMenuView(this, props(), t);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     const stop = (_e, cx) => cx.stop_propagation();
@@ -165,12 +183,12 @@ export default class Tabs extends View {
           if (from !== null && from !== i && shown[from]?.id) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === c.id) + 1 });
           else run("tab.select", { id: c.id });
         })
-        .on_mouse_down("right", () => openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: c.id, space: space.id } } }))
+        .on_mouse_down("right", () => openTabMenu({ id: c.id, space: space.id, name: c.named ? c.name : null }))
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))
-        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: c.id }); }).child(svg("mods/pane/close.svg").size(12))));
+        .when(c.active, el => el.child(div().id(`close-${c.id}`).text_color(t.dim).on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); closeTab(c.id, c.named ? c.name : null); }).child(svg("mods/pane/close.svg").size(12))));
     };
     const root = layout(), sidebar = find(root, "sidebar"), w = window();
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
